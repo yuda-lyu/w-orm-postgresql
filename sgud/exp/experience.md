@@ -2,6 +2,14 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.
 
+## 第 789 項 pg789(`order` 改用 wsemi `isPlainObj`、wsemi 1.9.91,2026-12-01 10:50 起;產物在 `tmp/pg789/`,結案已清)
+
+- **升 wsemi 時以「使用端深層匯入之遞移封閉集」判影響**:本套件只以 `wsemi/src/<檔>.mjs` 深層匯入(22 個起點),展開 wsemi 內相對 `import` 得 47 檔,與 `npm pack wsemi@<舊版>` 解開者逐檔比對(相同／只改註解／有程式改動);1.9.90 → 1.9.91 改了 50 個檔(多為 fs 寫入家族),封閉集 47 檔全同,即無影響.`dist` 內嵌 wsemi(UMD 無 `require('wsemi')`),`w-package-tools` 內嵌 `wsemip.umd.js`,頂層副本之升版皆不及於它們.
+- **把判斷改成 wsemi 版前,先列「新舊語意不同之形態」實跑對拍**:以修前 `src` 之鏡像(複製 `src` 後覆蓋改前檔)與修後各跑同一組 28 形態,7 格不同(他 realm、偽造標籤、`get` 陷阱拋錯→接受;`arguments`、自有標籤屬性、一次性 `getPrototypeOf` 拋錯→訊息改變).不同格逐一寫入 README 與帳本 B58–B60,斷言亦依此改.
+- **改變「讀取方式」時,Grep 以 Proxy 陷阱當時點鉤子之測試**:`api-find-whitelist` S10 以 `order` 之 `get` 陷阱還原 `Array.prototype` 之 setter(假設 cvOrder 會經 `get` 讀標籤);改用只讀原型之 `isPlainObj` 後 `get` 不再被觸發,視窗延伸至 knex 建句而 fail-closed,全套才紅 1 案.改動前只 Grep 了訊息字串與 `cvOrder(` 之單元測試,漏了 api 測試中「傳給 select 之 order 為 Proxy」者;此類鉤子應掛在任何讀取(`getPrototypeOf`、`ownKeys`、`getOwnPropertyDescriptor`、`get`),不綁定被測物用哪一種讀取.
+- **判斷函數吞錯使「一次性拋錯」之分類改變**:自寫版判斷時拋錯會落到 cvOrder 之 catch(非本模組錯誤→`must be a readable value`);wsemi `isPlainObj` 吞下後回 false,其後探針已不拋,故為「可讀而非一般物件」.與 R19 已知限制 6(`data` 之同形)一致,屬「探針置於判斷函數回 false 之後」之固有限制,不另加先行探針(會使有效輸入多讀).
+- **Git Bash 之 `grep -c $'\r$'` 計 CRLF 不可靠**:本機對同一純 LF 之檔,包在 `$( )` 內時回報每行皆符合、單獨執行時回 0;判斷換行以 node 讀位元組計 `\r\n` 與單獨 `\n`(或 `git ls-files --eol`).
+
 ## 第 162 項 pg(client `error` 監聽與交易語句經 `pgq`,2026-10-31 06:55 起;產物在 `tmp/pg/`,結案已清)
 
 - **驅動只在「無進行中語句」時於 client 發 `error` 事件**(`node_modules/pg/lib/client.js` `_handleErrorEvent`:`_errorAllQueries(err)` 之後才 `this.emit('error', err)`;有進行中語句時 `_handleErrorMessage` 把錯誤交給該語句,其後 `end` 因 `_ending` 不再報錯).故「操作中途終止後端」若終止點落在語句執行中(如鎖表令 select 卡住再 `pg_terminate_backend`),**HEAD 也不崩潰**(實測離開碼 0、select 以後端訊息 reject);這是對照組而非修前紅.要重現崩潰須令連線中斷發生在**無進行中語句**之空檔:`pg.Client` 子類別覆寫 `connect()`,於 `super.connect()` 後 `pg_terminate_backend(this.processID)` 並**等到 `end` 事件**(須先掛 `once('end')` 再終止)——此時 client 無語句,`error` 事件即無人接;insert/insertBulk 則覆寫 `query()` 於 `BEGIN` 後同樣終止.真實環境對應事件迴圈忙碌、操作間空檔、`idle_session_timeout`、伺服器重啟.
@@ -32,7 +40,7 @@
 - **真驅動 `DatabaseError` 實例自帶 `name = 'error'`**(wsemi 1.9.31/1.9.32 時):wsemi 之類別名規則優先取實例 `name`,故宣告 `types: ['DatabaseError']` 對真驅動錯誤不生效(`errType` 為 `Error`,舊自製版取建構子名為 `DatabaseError`),當時測試放寬為 `['Error','DatabaseError'].includes(...)`.**1.9.33 已解**(`types` 另以建構子名比對),放寬已收緊,見〈第 187 項 a-pg〉.
 - **變異結果判讀**:64 個全殺,其中 1 個僅由盤點掃描殺死(ROLLBACK 之 reject 被 `.catch(() => {})` 吞下,行為等價);api 層(挑 8 個)單獨只殺 5/8(真驅動難造 BEGIN/`end` 失敗與 createTable 之固定詞彙路徑),其餘由 unit 層之假驅動殺死——**兩層缺一不可**:真驅動證明接線在真實錯誤形態下成立,假驅動證明每個站點各自有測試.「盤點掃描殺死」之變異要另標,因為它不證明行為有測試(先補行為測試:BEGIN 失敗、語句核對失敗之固定詞彙案).
 - **eslint**:新測試之物件字面值多屬性同行會報 `object-property-newline`/`object-curly-newline`,以 `npx eslint --fix <新測試檔>` 修(只動自己新寫之檔);測試標題字串含 `${…}` 會報 `no-template-curly-in-string`,改寫標題.
-- **工具陷阱**:Bash 傳 `decision-log.mjs` 之任務夾路徑要用正斜線(`C:/opensrcOper/dnow/…`),反斜線被 bash 吃掉而回「任務資料夾不存在」;守門 hook 擋 `cd`,一律絕對路徑或 `--cwd`.
+- **工具陷阱**:Bash 傳 `decision-log.mjs` 之任務夾路徑要用正斜線(`<主控>/dnow/…`),反斜線被 bash 吃掉而回「任務資料夾不存在」;守門 hook 擋 `cd`,一律絕對路徑或 `--cwd`.
 
 ## 第 153 項 pg-run01(診斷輸出單一出口,2026-10-28 08:21 起;產物在 `tmp/pg-run01/`:`head/`〔HEAD src 副本〕、`gen-golden.mjs`、`mutate.mjs`、`review/`、`review-dispatch/`)
 

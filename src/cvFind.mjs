@@ -4,6 +4,7 @@
 import cvOrmFind from 'wsemi/src/cvOrmFind.mjs'
 import lowerFind from 'wsemi/src/lowerFind.mjs'
 import chkReadable from 'wsemi/src/chkReadable.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { dialectPg } from './buildSql.mjs'
 
 
@@ -32,17 +33,6 @@ let getTime = (v) => {
 export let isDateValue = (v) => getTime(v) !== undefined
 export let dateTimeOf = (v) => getTime(v)
 export let isBufferValue = (v) => isObjLike(v) && typeof Buffer !== 'undefined' && Buffer.isBuffer(v) && u8Tag.call(v) === 'Uint8Array'
-
-export let isPlainObject = (v) => {
-    if (!isObjLike(v) || Array.isArray(v)) {
-        return false
-    }
-    if (tag(v) !== '[object Object]') {
-        return false
-    }
-    let p = Object.getPrototypeOf(v)
-    return p === Object.prototype || p === null
-}
 
 let msgOf = (err) => {
     try {
@@ -188,7 +178,9 @@ export function cvOrder(order) {
         return []
     }
     try {
-        if (!isPlainObject(order)) {
+
+        //一般物件之判定由wsemi isPlainObj單一擁有(dspec〈輸入參數之檢測機制〉表O1: 只看原型, 不讀Symbol.toStringTag, 含他realm之原生Object原型; 判型拋錯回false)
+        if (!isPlainObj(order)) {
             fail('order must be a plain object', 'order')
         }
         let out = []

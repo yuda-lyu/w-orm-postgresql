@@ -1,6 +1,6 @@
 //第557項全族對齊輪(A1~A6; 規則帳本 R19 之 S38~S42): 逐代號釘住本套件之口徑, 含對照組(行為不變者)
 //假驅動(test/tools/fakePg.mjs), 不連線、不需docker: Fake.calls為空陣列即未建立client、未連線、未送任何語句(資料庫不變)
-//規格句(依C:/opensrcOper/dnow/20261120043625/align-rules.md; 本套件為型別化主鍵後端, A6依共同規則一第6點):
+//規格句(依主控任務20261120043625之align-rules.md; 本套件為型別化主鍵後端, A6依共同規則一第6點):
 //  A1 選項容器本身不可讀(opt/option為已撤銷之Proxy、get陷阱拋錯等, 讀其成員即拋錯): 固定詞彙invalid option: must be a readable value(建構為invalid opt: ...),
 //     讀取在既有try之內, 走原通道(非同步入口: error事件恰一次、data為null後reject; 建構: 同步throw)
 //  A2 存取器拋錯(容器可讀而其成員為拋錯之getter: 建構opt.<鍵>、option.<鍵>、本庫自讀之陣列[0]、createTable樣本之成員與obj[0]):
@@ -182,13 +182,22 @@ describe('A2 order: a Proxy whose key or descriptor read throws is invalid order
         })
     }
 
-    for (let [label, f] of [['a symbol key whose descriptor read throws', symDescThrow], ['an ownKeys trap that throws on the first read only', onceKeysThrow], ['a getPrototypeOf trap that throws on the first read only', onceProtoThrow]]) {
+    for (let [label, f] of [['a symbol key whose descriptor read throws', symDescThrow], ['an ownKeys trap that throws on the first read only', onceKeysThrow]]) {
         it(`select: order is ${label}: invalid order, one error event with data null, no client`, async function() {
             let a = mk()
             let r = await collectOp(a.w, (w) => w.select({}, f()))
             expectRejectIn(r, 'select', UNREADABLE('order'), a.Fake)
         })
     }
+
+    //第 789 項改斷言: 一般物件之判定改為 wsemi isPlainObj(判斷函數, 判型拋錯回 false 而不拋); 只於第 1 次拋錯者由判斷函數吞下,
+    //其後之探針讀取已不拋, 故判為「可讀而非一般物件」(同 R19 已知限制 6 之 data 形態); 仍走原通道且不轉出拋出者之文字
+    it('select: order is a getPrototypeOf trap that throws on the first read only: invalid order (not a plain object), one error event with data null, no client, never the thrown text', async function() {
+        let a = mk()
+        let r = await collectOp(a.w, (w) => w.select({}, onceProtoThrow()))
+        expectRejectIn(r, 'select', 'invalid order: order must be a plain object at [order]', a.Fake)
+        assert.ok(!/SECRET/.test(r.rej.message), r.rej.message)
+    })
 
 })
 

@@ -440,7 +440,21 @@ describe('whitelist: the checked copy is what gets used (S10)', function() {
                 }
             })
         }
+        //cvOrder 對 order 之任何讀取(原型、自有鍵、描述子、get)皆還原: 第 789 項起一般物件之判定為 wsemi isPlainObj(只讀原型, 不經 get 讀 Symbol.toStringTag),
+        //只掛 get 時視窗會延伸至 knex 建句而 fail-closed, 失去「視窗恰為 cvFind」之前提
         let orderDisarms = () => new Proxy({}, {
+            getPrototypeOf(t) {
+                disarm()
+                return Reflect.getPrototypeOf(t)
+            },
+            ownKeys(t) {
+                disarm()
+                return Reflect.ownKeys(t)
+            },
+            getOwnPropertyDescriptor(t, k) {
+                disarm()
+                return Reflect.getOwnPropertyDescriptor(t, k)
+            },
             get(t, k, r) {
                 disarm()
                 return Reflect.get(t, k, r)

@@ -2,7 +2,7 @@
 
 本檔為套件設計與開發階段之規則帳本,為要求程式碼須長成什麼樣,或由規格產出之測試(項目/說明/流程)有哪些,包含軸、單一擁有者、已知限制、破壞性變更紀錄,以及對應是哪些測試檔案或指令等,由agent自行編列、擴充與維護.
 
-- 規格來源:`C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md` §一.2(系列最低要求①②③)與〈一之一〉〈一之三〉(系列條件白名單,第 33 項);審計 run01 `C:\opensrcOper\dnow\20261016211321\agent-out\run01-審計回應.md`(下稱「審計」);主控複審 `review\run01-複審.md`(Q1–Q10 裁示);第 33 項全系列審計與方案 `C:\opensrcOper\dnow\20261017093849\agent-out\run01-審計與方案.md`(下稱「方案」)與其複審 `review\run01-複審.md`(D1–D13 裁示);接線任務 `C:\opensrcOper\dnow\20261019163524\task.md`(批 1);第 66 項批 1e(字串良構):任務 `C:\opensrcOper\dnow\20261020172106\task.md`,審計 `…\agent-out\run01-系列審計回應.md`,wsemi 批 0 報告 `…\agent-out\wsemi-run01-修正報告.md`,本批報告 `…\agent-out\批1-postgresql-修正報告.md`(R17). 第 58、76 項(knex 取代 mongo-sql、欄名解析 fail-closed):任務 `C:\opensrcOper\dnow\20261020084203\task.md`,run01 審計與方案 `…\agent-out\run01-審計與方案.md`,主控複審 `…\review\run01-複審.md`(R1–R13 裁示,本帳本 R12–R16 為其落地).
+- 規格來源:`<主控>\dspec\w-orm系列條件語法支援盤點.md` §一.2(系列最低要求①②③)與〈一之一〉〈一之三〉(系列條件白名單,第 33 項);審計 run01 `<主控>\dnow\20261016211321\agent-out\run01-審計回應.md`(下稱「審計」);主控複審 `review\run01-複審.md`(Q1–Q10 裁示);第 33 項全系列審計與方案 `<主控>\dnow\20261017093849\agent-out\run01-審計與方案.md`(下稱「方案」)與其複審 `review\run01-複審.md`(D1–D13 裁示);接線任務 `<主控>\dnow\20261019163524\task.md`(批 1);第 66 項批 1e(字串良構):任務 `<主控>\dnow\20261020172106\task.md`,審計 `…\agent-out\run01-系列審計回應.md`,wsemi 批 0 報告 `…\agent-out\wsemi-run01-修正報告.md`,本批報告 `…\agent-out\批1-postgresql-修正報告.md`(R17). 第 58、76 項(knex 取代 mongo-sql、欄名解析 fail-closed):任務 `<主控>\dnow\20261020084203\task.md`,run01 審計與方案 `…\agent-out\run01-審計與方案.md`,主控複審 `…\review\run01-複審.md`(R1–R13 裁示,本帳本 R12–R16 為其落地).
 - 全部測試:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`;各 api- 檔自建 docker 容器,容器名與對外埠固定登錄於 `test/tools/pgContainer.mjs` 之 `PORTS` 表(8451–8459,綁 127.0.0.1,見 R15),測畢以 `docker rm -f -v` 銷毀,需 docker daemon).單檔:`npx mocha test/<檔> --timeout 180000`.純函數測試(`unit-*`)不需 docker.
 - 規格句編號(測試以此標註):
   - S1 同一 find 於 select 命中之數據,即 delAll 刪除之數據.
@@ -54,7 +54,7 @@
   - S39 〔A3 之範圍〕複製處(`cloneInput`,4 個寫入入口之單一擁有者;含 `checkData` 與 `save` 逐筆檢核所作之第 2 份檢核複本:第 1 份複製成功而第 2 份於較深之呼叫堆疊再複製時,過深巢狀〔約 4630 層之窄窗,受 JIT 影響〕或原型上有狀態之 `constructor` 存取器仍可能拋錯)之 catch 不分辨拋出原因:巢狀不可讀值、原型為 `null` 之 Date、過深之巢狀皆為 `invalid data: must be a readable value`;**只到複製處為止**:複製之後讀取複本所拋者(原型上之存取器、繼承之存取器等)屬既有之外來錯誤診斷出口,不擴大——本套件只讀自有可列舉屬性,原型上之 `id` 視為缺主鍵(`invalid id: primary key is missing`)(R19,記入已知限制).
   - S40 〔A4〕入口階段(選項與資料之讀取、判定與複製)拒絕之 error 事件 `data` 為 `null`;其後之整批拒絕(`invalid id`、`invalid data: <原因> at …`)與逐筆失敗之 `data` **不變**(複本);createTable 讀取可讀而型別不符之樣本(如 `5`)之 error 事件 `data` 為呼叫端給的值(可讀,既有)(R19).
   - S41 〔A2 之 createTable〕樣本之成員為拋錯之存取器、陣列 `obj[0]` 為拋錯之存取器、`Object.entries` 讀成員拋錯:`invalid sample: must be a readable value`(`mkReadErr`,error 事件 `data` 為 `null`);本函數讀取呼叫端樣本之非本套件錯誤一律如此轉換,不再經 `diag.err` 轉出.可讀而型別不符之樣本(Symbol、原型為 `null` 之物件、`toString` 拋錯之類別實例)之字串化以 `textOfValue`(`String(v)` 失敗退內部標籤)組成 `obj[…] is not an effective object`,不誤判為不可讀(R19).
-  - S43 〔A2 之 order〕`order` 讀取拋錯(陷阱拋錯之 Proxy,含只對 symbol 鍵拋錯者〔chkReadable 之 `ownKeys` 探針只讀字串鍵描述子〕、`getPrototypeOf` 陷阱只於第 1 次讀取拋錯而判斷與探針已不再拋者):`cvOrder` 之 catch 對「非本模組之錯誤」一律轉 `invalid order: must be a readable value`(原 `readOwn` 之 `fail(… ${err.message})` 與末行之 `${msgOf(err)}` 內嵌拋出者之文字,已移除;`readOwn` 不再包 try),可讀而型別或內容不符者(`ours`)照既有(R19).
+  - S43 〔A2 之 order〕`order` 讀取拋錯(陷阱拋錯之 Proxy,含只對 symbol 鍵拋錯者〔chkReadable 之 `ownKeys` 探針只讀字串鍵描述子〕、`getPrototypeOf` 陷阱只於第 1 次讀取拋錯而判斷與探針已不再拋者〔第 789 項起此形態改為 `invalid order: order must be a plain object at [order]`:判斷函數改 wsemi `isPlainObj`,吞下該次拋錯;R19 已知限制 6〕):`cvOrder` 之 catch 對「非本模組之錯誤」一律轉 `invalid order: must be a readable value`(原 `readOwn` 之 `fail(… ${err.message})` 與末行之 `${msgOf(err)}` 內嵌拋出者之文字,已移除;`readOwn` 不再包 try),可讀而型別或內容不符者(`ours`)照既有(R19).
   - S42 〔A5、A6〕`selectByPk` 之不可讀 pk(已撤銷之 Proxy、`Symbol.toStringTag` 拋錯、`get` 陷阱全拋錯)reject `invalid pk: must be a readable value`(error 事件恰一次,`data` 為 `null`),可讀而非有效者(`ownKeys` 拋錯之 Proxy、包裝物件、`null`、`{}`、Symbol、`undefined`)回 `null` 無事件;主鍵給了而無效(型別化後端依共同規則一第 6 點):number〔非 NaN〕、boolean、真 Date 為有效並原樣交驅動,其餘(含批次索引 1 者,`at [data[1].<主鍵名>]`)拒絕、不補值、不拆包裝物件,訊息 `unsupported primary key value`(第 557 項對齊輪已合,以 `unit-readable-align` 釘住)(R19).
 
 ## 〔條件(find)之支援範圍〕
@@ -95,7 +95,10 @@
 ## R3 order
 
 - 規則:僅接受 `undefined/null/{}` 或一般物件;鍵與 find 同文法(僅識別字;含 63 bytes 與系統欄檢核,S16);值為 `asc|desc`(不分大小寫,可接 `nulls first|last`),輸出正規化為小寫固定字面值,由 `emitOrder` 以 `orderByRaw` 發射(不經 knex 之方向參數:其對非法方向靜默改為 asc).字串、陣列、`1/-1`(舊況 `{time:-1}` 被當 `time - 1` 升冪排序)、含分號或子查詢之方向、JSON 取值鍵與 `::` 轉型鍵一律 reject,訊息 `invalid order: …`.(run02 起破壞性變更 C5/C5A:全庫無呼叫端使用 order 之 JSON/轉型鍵,主控 R3 裁示.)
-- 測試:`unit-cvfind` U8、`api-find` S7.
+- **一般物件之判定單一擁有者 = wsemi `isPlainObj`**(第 789 項,2026-12-01,wsemi ≥ 1.9.91;dspec〈輸入參數之檢測機制〉表 O1、§4 V4):`import isPlainObj from 'wsemi/src/isPlainObj.mjs'`(`cvFind.mjs` 1 次);原自寫匯出 `isPlainObject`(以 `Object.prototype.toString` 之內部標籤加「原型 === 本 realm 之 `Object.prototype` 或 `null`」判定)已刪,src 不得再有本地之一般物件判定.語意:只看原型(含他 realm 之原生 `Object` 原型)、不讀 `Symbol.toStringTag`、不觸發 `get` 陷阱、判型拋錯回 false 而不拋;其後 `readOwn` 只讀自有屬性描述子.
+  - 行為改變(修前 → 修後;以本輪之暫存探針〔結案已清〕對 28 種形態比對,7 格不同,其餘 21 格逐字相同):他 realm 之一般物件 `order must be a plain object` → 接受;`get` 陷阱偽造標籤(`'Array'`)之 Proxy 一般物件 → 接受;`get` 陷阱拋錯而原型、鍵、描述子可讀之 Proxy `must be a readable value` → 接受(`get` 從不被呼叫;`Proxy({})` 為無排序);自有 `Symbol.toStringTag` 資料屬性 `order must be a plain object` → `symbol key is not allowed`;`arguments` 物件 → `non-enumerable property [length] is not allowed`;`getPrototypeOf` 陷阱只於第 1 次拋錯者 `must be a readable value` → `order must be a plain object`(判斷函數吞下一次性拋錯,同 R19 已知限制 6).不變:陣列、類別實例、`Object.create(類別實例)`、Date、Map、Error、型別陣列、String 包裝物件、函數、數字、字串(他 realm 之陣列、類別實例、Date、Map、函數亦然)仍 `order must be a plain object`;已撤銷之 Proxy、拋錯之 `Symbol.toStringTag` 存取器、恆拋錯之 `getPrototypeOf`、`ownKeys` 拋錯仍 `must be a readable value`.README〈Breaking changes (`order` judged by its prototype)〉已載.
+  - 盤點:`rg -n "isPlainObject|isPlainObj" src`(判準:`cvFind.mjs` 之 import 1 與呼叫 1,`isPlainObject` 0);`unit-cvfind`〈owns no local plain-object judgment〉以去註解之識別字比對鎖定(附正例自測).
+- 測試:`unit-cvfind` U8、〈cvOrder: the plain-object judgment is wsemi isPlainObj〉(第 789 項:他 realm、null 原型、不觸發 `get`、偽造標籤、自有標籤屬性、`arguments`、`get` 陷阱拋錯、18 種仍拒收者、守門);`unit-readable-align` A2〈getPrototypeOf trap that throws on the first read only〉(第 789 項改斷言);`api-find` S7.
 
 ## R4 快取鍵
 
@@ -221,7 +224,7 @@
 
 ## R17 字串良構(第 66 項批 1e;S20–S25)
 
-- 依據:dspec〈一之三〉9.(使用者裁示 D1、D2、D4;主控裁示 D3、D5–D8);系列審計 `C:\opensrcOper\dnow\20261020172106\agent-out\run01-系列審計回應.md` §5.2、§6.2(1e)、§8;wsemi 批 0(1.9.24)帳本 R-ORMSTR-01(`chkOrmStr`、`chkOrmData`、`_cvOrmStrCases`);任務 `C:\opensrcOper\dnow\20261020172106\task.md`,共通要求 `…\review\批1共通要求.md`;建議檔 `建議w-orm-postgresql修正.md`.
+- 依據:dspec〈一之三〉9.(使用者裁示 D1、D2、D4;主控裁示 D3、D5–D8);系列審計 `<主控>\dnow\20261020172106\agent-out\run01-系列審計回應.md` §5.2、§6.2(1e)、§8;wsemi 批 0(1.9.24)帳本 R-ORMSTR-01(`chkOrmStr`、`chkOrmData`、`_cvOrmStrCases`);任務 `<主控>\dnow\20261020172106\task.md`,共通要求 `…\review\批1共通要求.md`;建議檔 `建議w-orm-postgresql修正.md`.
 - 規則:
   1. **單一擁有者**:良構判定只在 wsemi `chkOrmStr`(單一字串)與 `chkOrmData`(資料走訪);本套件不得有私有複本(原 `cvFind.mjs` 之 `isCleanStr`、孤立代理正則已刪;`unit-wellformed` 掃描 `src`:無 `isCleanStr|isWellFormed|toWellFormed|reLone`、無代理碼元範圍、`chkOrmData` 只在 `WOrmPostgresql.mjs` 且恰 1 處呼叫、`chkOrmStr` 在 `WOrmPostgresql.mjs` 恰 4 處〔`chkName`、`idReasonOf`、`checkKeys` 之孤立代理鍵過濾、`rowErrOf` 之 NUL 頂層鍵前置檢核〕與 `cvWrite.mjs` 恰 2 處〔`cvTable`、`colsOf`〕).
   2. **站點全集**(判準:凡把主鍵值、資料字串/鍵名、儲存位址名稱放進 SQL 或連線字串者皆經檢核;**全數已套**):
@@ -273,7 +276,7 @@
 
 ## R18 診斷輸出與對外錯誤值遮罩(第 153 項、第 161 項;S26–S30;依 dspec〈診斷輸出與遮罩〉與 wsemi R-DIAG-01)
 
-- **本節為摘要**:遮罩、摘要、出口之規則與形態語料由 wsemi 單一擁有——跨套件規格 `C:\opensrcOper\dspec\診斷輸出與遮罩.md`(D1–D5、Q1–Q4、P1–P9、§5 已知限制)、wsemi 帳本 `sgud/rule/rulebook_diag.md` R-DIAG-01(來源 repo `C:\opensrc\開源-JS-002-3-wsemi\wsemi`)、共用語料 `wsemi/src/_diagCases.mjs`.**本套件不得自寫等價實作**(D1);2026-10-29 第 161 項遷移,第 153 項(pg-run01)之自製 `src/getDiag.mjs` 已刪.任務 `C:\opensrcOper\dnow\20261029002013`(session mig-pg),報告 `agent-out\mig-pg-修正報告.md`;設計 `agent-out\diag-run01-設計.md` §4.1、§6.
+- **本節為摘要**:遮罩、摘要、出口之規則與形態語料由 wsemi 單一擁有——跨套件規格 `<主控>\dspec\診斷輸出與遮罩.md`(D1–D5、Q1–Q4、P1–P9、§5 已知限制)、wsemi 帳本 `sgud/rule/rulebook_diag.md` R-DIAG-01(來源為 wsemi 之 repo)、共用語料 `wsemi/src/_diagCases.mjs`.**本套件不得自寫等價實作**(D1);2026-10-29 第 161 項遷移,第 153 項(pg-run01)之自製 `src/getDiag.mjs` 已刪.任務 `<主控>\dnow\20261029002013`(session mig-pg),報告 `agent-out\mig-pg-修正報告.md`;設計 `agent-out\diag-run01-設計.md` §4.1、§6.
 - 規格句(S26–S28 自第 153 項沿用,S29–S30 為第 161 項新增):
   - S26 診斷輸出預設只含固定標籤與不含個資之摘要(資料值、id、使用者識別、錯誤原文、連線憑證皆不出現).
   - S27 `opt.logDetail`(`true` 才生效)與 `opt.funLog(label, safe, detail)`(取代 console)之語意比照 w-serv-orm;型別錯誤者忽略並用預設;選項於建構時成快照.`logDetail` 輸出為 `console.log(label, 遮罩後細節)`(第 161 項起;原為無標籤之 bare 輸出).
@@ -332,13 +335,13 @@
   4. wsemi 規格之已知限制(dspec §5)適用:reject 清單之短密碼(< 4 字元)不遮、單獨帳號於 reject 不遮、私有欄位無法複製至副本、Node < 20.16 無 `util.types` 時 Proxy 不可偵測等(`pg` 之 `DatabaseError` 之 `errType` 見上〈`errType` 之類別名〉,wsemi ≥ 1.9.33 起已為 `DatabaseError`).
   5. 驅動/程式庫自身輸出(pg-connection-string 之 sslmode 警告、knex 固定文字警告、`DEBUG=knex:*`)不經單一出口(README 載明);第 153 項之盤點結論不變.
 
-## R19 讀取即拋錯之輸入依原失敗通道拒絕(wsemi `chkReadable`);主鍵給了而無效之處置(第 557 項;S31–S43〔S38–S43 為對齊輪〕;共同規則一至四 `C:\opensrcOper\dnow\20261120043625\common-rules.md`;wsemi R-READABLE-01、dspec〈輸入參數之檢測機制〉K2、K3、V17、V19、V20、§11)
+## R19 讀取即拋錯之輸入依原失敗通道拒絕(wsemi `chkReadable`);主鍵給了而無效之處置(第 557 項;S31–S43〔S38–S43 為對齊輪〕;共同規則一至四 `<主控>\dnow\20261120043625\common-rules.md`;wsemi R-READABLE-01、dspec〈輸入參數之檢測機制〉K2、K3、V17、V19、V20、§11)
 
 - **規則**:
   1. **探針單一擁有者 = wsemi `chkReadable`**(`import chkReadable from 'wsemi/src/chkReadable.mjs'`,`WOrmPostgresql.mjs` 與 `cvFind.mjs` 各 1 次);本套件無本地探針.判斷函數(`isestr`、`isbol`、`iseobj`、`isearr`)對讀取即拋錯之值(已撤銷之 Proxy、`Symbol.toStringTag` 拋錯、陷阱拋錯、陣列 `length` 或 `[0]` 拋錯)一律回 false 而不拋錯;呼叫端給的值於判斷函數回 false **之後**才以 `chkReadable` 分辨「不可讀」與「可讀而型別不符」(有效輸入不多讀,S37).
   2. **不可讀者走原失敗通道**(S32):寫入入口(insert、insertBulk、save、del、createTable)與 selectByPk 為 `rejectIn`(error 事件恰一次、`data` 為 `null`〔S34〕,再 reject,不連線、不寫入、不重設快取),建構為同步 throw;訊息固定詞彙 `invalid <名稱>: must be a readable value`,名稱:`data`、`sample`(createTable 之樣本)、`option`、`option.returnList`、`pk`(selectByPk 之主鍵、createTable 之 `pk` 引數)、`cl`(createTable 之表名引數)、`order`、`opt`、`opt.url|db|cl|pk|useCache`.可讀而型別不符者照既有(S33).
   3. **選項容器本身不可讀**(`option`／`opt` 為已撤銷之 Proxy 等,讀其成員即拋錯):名稱用容器名(`invalid option`、`invalid opt`),`getOpt`／`getOptVal` 於 catch 內以 `chkReadable(容器)` 區辨;成員為拋錯之存取器而容器可讀者(chkReadable 不呼叫存取器)轉**固定詞彙 `invalid option.<鍵>`／`invalid opt.<鍵>`**(第 557 項對齊輪改:原維持原錯誤文字;依規則四.2 之 07:0x 更正,本套件拒絕呼叫端輸入時訊息一律固定詞彙,不轉出呼叫端物件拋出之文字),insert/save 之該讀取在 `rejectIn` 通道內(error 事件恰一次、`data` 為 `null`;原 `get(option, …)` 在 try 外,option 為已撤銷 Proxy 時 reject 而無 error 事件).`rejectIn` 之 err 恆為 `ownErr`(固定詞彙),不再經 `diag.err`.
-  4. **資料容器之探針** `isUnreadableData(data)`(`iseobj`、`isearr` 皆回 false 之後):`chkReadable(data, { elements: 'first' })`(標籤、陣列長度與 `[0]`),標籤為 `[object Object]` 才另加 `{ ownKeys: true }`(型別陣列、Buffer 不列舉全部索引),長度為 1 之陣列另於 try 自讀 `[0]`(存取器);**整個探針包在 try,探針自身之拋錯(有狀態之 `Symbol.toStringTag` 存取器於第 n 次讀取才拋)視為不可讀**.`order` 同形:`isUnreadableOrder`(`cvFind.mjs`,於檢核失敗後探,包 try),不可讀為 `invalid order: must be a readable value`.
+  4. **資料容器之探針** `isUnreadableData(data)`(`iseobj`、`isearr` 皆回 false 之後):`chkReadable(data, { elements: 'first' })`(標籤、陣列長度與 `[0]`),標籤為 `[object Object]` 才另加 `{ ownKeys: true }`(型別陣列、Buffer 不列舉全部索引),長度為 1 之陣列另於 try 自讀 `[0]`(存取器);**整個探針包在 try,探針自身之拋錯(有狀態之 `Symbol.toStringTag` 存取器於第 n 次讀取才拋)視為不可讀**.`order` 同形:`isUnreadableOrder`(`cvFind.mjs`,於檢核失敗後探,包 try),不可讀為 `invalid order: must be a readable value`;`order` 之判斷函數自第 789 項起為 wsemi `isPlainObj`(只看原型,不讀標籤;R3).
   5. **複製階段之巢狀不可讀值**(資料內之 `id` 屬性、列之成員、陣列其後之元素、欄位值為已撤銷 Proxy 或拋錯之存取器,及原型為 `null` 之 Date、過深之巢狀):`cloneInput`(`cloneDeep` 之單一擁有者,4 個寫入入口)轉**固定詞彙 `invalid data: must be a readable value`**(第 557 項對齊輪改:原維持 `cloneDeep` 拋出之原訊息;共同規則四.3 之 07:0x 更正),走原通道(整批 reject、error 事件恰一次、`data` 為 `null`)、不補值;複製處之 catch 不分辨頂層與巢狀、不分辨拋出原因;複製之後讀取者不擴大(S39).`find` 之不可讀由 wsemi `cvOrmFind` 擁有,已為 `invalid find: an exception was thrown while reading the condition at [find]`(固定詞彙、不含原例外文字、error 事件恰一次、不連線),**核實不改**(措辭沿用 wsemi,與 `must be a readable value` 不同).
   6. **主鍵(規則一之本套件形態)**:本套件無 `autoGenPk`(主鍵從不補值),故不存在「給了而非字串被靜默換成新主鍵」;未帶與給了而無效者本就一律拒絕(R5、R10、R17,`idReasonOf`):`undefined`／鍵不存在 `primary key is missing`、`''` `string is empty`、`null`、包裝物件、物件、陣列、Symbol、BigInt、NaN、無效 Date、函數、Map、Buffer 皆 `unsupported primary key value`.**偏離共同規則一(不改)**:PostgreSQL 主鍵欄位型別化(INTEGER、FLOAT8、BOOLEAN、TIMESTAMPTZ),number(非 NaN)、boolean、真 Date 為有效主鍵值並原樣為綁定參數(布林於 WHERE 為 `IS TRUE|IS FALSE` 字面值,R6 bool 節點),README、R5、W3 與 `api-matrix` 皆如此;其餘「給了而非字串」者之訊息為既有 `unsupported primary key value`(不為 `not a string`).改為「非字串一律拒絕」須主控裁示(破壞性:型別化主鍵全廢).
 - **站點全集**(判準:凡以 wsemi 判斷函數判定「呼叫端給的值」者;盤點:`rg -n "\b(iseobj|isearr|isestr|isbol|isnum|isarr|isstr|isint)\(" src`;行號為 2026-11-20 寫入時):
@@ -372,14 +375,14 @@
   - `npx mocha --no-parallel test/unit-pk-given.test.mjs test/unit-readable-probe.test.mjs test/unit-diaglog.test.mjs --timeout 180000`(不需 docker,假驅動 `test/tools/fakePg.mjs` + `test/tools/readableInputs.mjs`;`Fake.calls` 為空陣列即未連線、資料庫不變).`unit-pk-given`:主鍵未帶/給了而無效/型別化主鍵/無效主鍵之 selectByPk/資料內不可讀 id(S31、S35、S36;對 HEAD 之 src 亦綠:本套件於規則一原已合規,為釘住用);`unit-readable-probe`:S32–S37;`unit-readable-align`(第 557 項對齊輪):A1~A6 逐代號之釘住(S38–S42),含對照組(`npx mocha --no-parallel test/unit-readable-align.test.mjs --timeout 180000`).
   - `npx mocha --no-parallel test/api-write-safety.test.mjs --timeout 180000 -g R19`(需 docker,容器 `worm-test-postgresql-write`):真資料表之不變、INTEGER 主鍵原樣寫入.
 - **驗證(第 557 項,2026-11-20)**:修前紅(新測試跑於 HEAD 之 `src`,`git archive HEAD src`):`unit-readable-probe` 紅 58 案/113〔建構 11、資料容器 22、option 7、createTable 10、find/order 3、selectByPk 2、盤點 3〕,`unit-pk-given` 0 紅/121(規則一於本套件原已合規,為釘住用),`api-write-safety` 〈R19〉2/4 紅;變異 36 個(`tmp/oro557e/mut.mjs`:規則一 9、規則二 27)35 殺死、1 等價存活(E22:`isUnreadableData` 之 `chkReadable(data, { elements: 'first' })` 與其後 try 內之 `length`、`[0]` 自讀為縱深重複);複審(sonnet 子代理,唯讀):1 條屬實已修(有狀態標籤存取器於探針內才拋)、2 條措辭/文字(find 措辭沿用 wsemi;布林 `IS TRUE` 為既有)已於本節載明.
-- **驗證(第 557 項對齊輪 oro557e2,2026-11-20)**:同一探針(`probe.mjs`,329 格:A1~A6 × 入口 × 輸入)對「修前 = 對齊輪開始時之工作樹快照」與修後各跑一次,83 格不同、246 格逐字相同(A1 15、A4 20、A5 12、A6 168 全部不變 = 已合;A2 19 格〔建構 10、option 4、createTable 樣本 5〕、A3 64 格改變);修前紅(快照 `src` 搭現行測試):114 案紅〔`unit-readable-align` 84/144、`unit-readable-probe` 6、`unit-pk-given` 12、`unit-diagerr` 5、`unit-diaglog` 2、`api-write-safety` 5〕;變異 67 項(既有 36 + 對齊輪新增)65 殺死〔E23 僅靜態盤點案可殺〕、2 等價存活(E22、E11b);全套 `npm test` 4218 passing / 610 pending / 0 failing;複審(sonnet,唯讀)屬實 3 條已修(第 2 份檢核複本、`order` symbol 鍵與 `getPrototypeOf` 一次性拋錯、createTable 樣本字串化誤判),2 條待裁示/條款允許已載(已知限制 6、7;A3 範圍之 `Error.message`).證據與報告在 `C:\opensrcOper\dnow\20261120043625\agent-out\oro557e2-修正報告.md`.
+- **驗證(第 557 項對齊輪 oro557e2,2026-11-20)**:同一探針(`probe.mjs`,329 格:A1~A6 × 入口 × 輸入)對「修前 = 對齊輪開始時之工作樹快照」與修後各跑一次,83 格不同、246 格逐字相同(A1 15、A4 20、A5 12、A6 168 全部不變 = 已合;A2 19 格〔建構 10、option 4、createTable 樣本 5〕、A3 64 格改變);修前紅(快照 `src` 搭現行測試):114 案紅〔`unit-readable-align` 84/144、`unit-readable-probe` 6、`unit-pk-given` 12、`unit-diagerr` 5、`unit-diaglog` 2、`api-write-safety` 5〕;變異 67 項(既有 36 + 對齊輪新增)65 殺死〔E23 僅靜態盤點案可殺〕、2 等價存活(E22、E11b);全套 `npm test` 4218 passing / 610 pending / 0 failing;複審(sonnet,唯讀)屬實 3 條已修(第 2 份檢核複本、`order` symbol 鍵與 `getPrototypeOf` 一次性拋錯、createTable 樣本字串化誤判),2 條待裁示/條款允許已載(已知限制 6、7;A3 範圍之 `Error.message`).證據與報告在 `<主控>\dnow\20261120043625\agent-out\oro557e2-修正報告.md`.
 - **已知限制與偏離**:
   1. 規則 6:型別化主鍵之偏離(主控已裁維持,07:0x).
   2. `find` 不可讀之訊息為 wsemi 之固定詞彙(`invalid find: an exception was thrown while reading the condition at [find]`),不是 `must be a readable value`.
   3. (第 557 項對齊輪已解除:`createTable` 之樣本成員為拋錯之存取器者現為 `invalid sample`,error 事件 `data` 為 `null`;S41.)僅剩:`createTable` 讀取**可讀而型別不符**之樣本(如 `5`)時,error 事件 `data` 為呼叫端給的值(可讀,既有契約,S40).
   4. 複製之後讀取複本所拋者(原型上之存取器、繼承之存取器、`Error` 值之 `message` 等)不在 A3 範圍:本套件只讀自有可列舉屬性,原型上之 `id` 視為缺主鍵(`invalid id: primary key is missing`,`data` 為複本);其餘讀取複本之外來錯誤屬各庫既有之診斷出口(dspec V20 ⑥ 不保證),不擴大(主控 07:5x 裁,依 oro557a2;S39).
   5. `chkReadable` 之 `ownKeys` 只對標籤為 `[object Object]` 者給(wsemi 批 10 修正型別陣列、Buffer 之全索引列舉前之繞過;`isUnreadableData`、`isUnreadableOrder`).
-  6. 只於**第 1 次讀取**才拋錯之頂層 `data`(如 `get`／`ownKeys` 陷阱第 1 次拋、之後正常之 Proxy):判斷函數(已吞下拋錯)先讀,探針再讀時已不拋,故判為「可讀而型別不符」而回空結果、無 error 事件;屬規則二.1「探針置於判斷函數回 false 之後」之固有限制(輸入為非確定性,有狀態之 `Symbol.toStringTag` 則因探針整個包 try 且逐次讀取皆測,S37,不在此限)(複審 sonnet 實測).
+  6. 只於**第 1 次讀取**才拋錯之頂層 `data`(如 `get`／`ownKeys` 陷阱第 1 次拋、之後正常之 Proxy):判斷函數(已吞下拋錯)先讀,探針再讀時已不拋,故判為「可讀而型別不符」而回空結果、無 error 事件;屬規則二.1「探針置於判斷函數回 false 之後」之固有限制(輸入為非確定性,有狀態之 `Symbol.toStringTag` 則因探針整個包 try 且逐次讀取皆測,S37,不在此限)(複審 sonnet 實測).第 789 項起 `order` 亦同:判斷函數 wsemi `isPlainObj` 吞下 `getPrototypeOf` 陷阱之第 1 次拋錯,其後之探針已不拋,故為 `invalid order: order must be a plain object at [order]`(仍走原通道、不含拋出者之文字;S43 之該形態改此,`unit-readable-align` 改斷言);`get` 陷阱拋錯而原型、鍵與描述子可讀之 `order` 為可讀(本套件不呼叫 `get`),接受.
   7. `createTable` 讀取可讀而無效之引數(如 `cl` 不合)而拒絕時,error 事件之 `data` 為呼叫端之 `arr`,其巢狀成員若為不可讀值(`{ a: revoked }`,只作 JSONB 型別推定而不讀)亦隨之交給訂閱函數;與 A4「不把不可讀之值交給訂閱函數」之字面有落差,待主控裁示(見 state.md 第 557 項待裁示 3).
   4. `option.autoInsert` 之值不經判斷函數(僅真假值),不探針(已撤銷之 Proxy 視為真值);`opt.logDetail`、`opt.funLog` 由 wsemi `getDiag` 讀取(只收 `true`/函數,其餘忽略),本套件不探.
   5. `createTable` 樣本之成員值僅作型別推定(不可讀成員得 JSONB 欄,不拒絕).
@@ -556,7 +559,7 @@
   - B42 (C11,放寬,R4)主鍵值首尾皆 `$` 之字串:原視為無效主鍵(`selectByPk` null、`del`/`save` `ok:0`、insert 整批 reject),今為一般字面值——text 主鍵表作用於該字面主鍵之列,其他主鍵型別為 PG 型別錯(見〈已知限制〉).
   - B43 (C8,放寬)表名含 `$`、`+`、`(` 等時 `$nin` 與給首尾 `$` 字串之 `$ne`:原 reject(`ninOk`),今可用.
   - B44 (C4/C9/C10,放寬)欄名 `Infinity`(find、order、`opt.pk`、`createTable`):原 reject/建構拋錯,今為一般欄名(PG 決定欄是否存在);insert/save 之資料鍵本就未拒收 `Infinity`(HEAD 之 `cvColumn` 即接受,外審 sol F07 更正此列原含「`save` 資料鍵」之誤).
-  - B45 (C5/C5A,**收窄**,R3)order 鍵含 JSON 取值(`->` `->>`,原可用;`#>` `#>>` 原即 22P02 失敗)或 `::` 轉型:今 `invalid order`;全 `C:\opensrc` 無呼叫端使用.
+  - B45 (C5/C5A,**收窄**,R3)order 鍵含 JSON 取值(`->` `->>`,原可用;`#>` `#>>` 原即 22P02 失敗)或 `::` 轉型:今 `invalid order`;全部自有套件之 repo 皆無呼叫端使用.
   - B46 (C7,修正)`opt.cl` 為預引號表名(`'"Po_Q"'`):原 select/selectByPk/save/del/delAll 皆 42601,今皆可用.
   - B47 (C9/C10)`opt.pk` 為系統欄名:原「建構成功但任何表都不可能有此欄」,今建構拋 `invalid opt.pk: system column names (…) are not supported`;`save(autoInsert:false)` 資料鍵/`createTable` 欄名為系統欄名:原由 PG 拒絕(逐筆 ok:0 或 42701),今整批 `invalid`.
   - B48 (INFO)未知欄之 PG 錯誤文字 `column t.c does not exist` → `column "c" does not exist`(皆 42703);`Object.prototype` 等被汙染 knex 內部讀取名稱時 `select`/`delAll` fail-closed reject(R12).
@@ -570,18 +573,22 @@
   - B55 `createTable` 之表名/主鍵名/樣本物件鍵不合:原連線後才檢核,今連線前(仍 `invalid createTable: …`).
   - B56 `save`/`del` 各筆皆已逐筆失敗者不再連線:DB 不可連線時原整批連線錯誤 reject,今回逐筆結果(批次中仍有待處理之筆時連線失敗仍整批 reject).
   - B57 `save` 之 `error`/`change(insert)` 事件交寫入複本當下之獨立快照(原交待寫入之複本本身);依賴 wsemi ≥ 1.9.24(`chkOrmStr`、`chkOrmData`).
+- 第 789 項(`order` 之一般物件判定改 wsemi `isPlainObj`;2026-12-01;依賴 wsemi ≥ 1.9.91;版本依發布流程由使用者決定):只影響非常規之 `order`,通道不變(error 事件恰一次、`data` 為 `null`、reject、不連線):
+  - B58 他 realm 之一般物件、`get` 陷阱偽造 `Symbol.toStringTag` 之 Proxy 一般物件:原 reject `order must be a plain object`,今接受.
+  - B59 `get` 陷阱拋錯而原型、鍵與描述子可讀之 Proxy:原 reject `must be a readable value`,今接受(`get` 不被呼叫).
+  - B60 訊息改變(仍 reject):自有 `Symbol.toStringTag` 資料屬性 → `symbol key is not allowed`;`arguments` → `non-enumerable property [length] is not allowed`;`getPrototypeOf` 只於第 1 次拋錯 → `order must be a plain object`(原 `must be a readable value`).詳見 R3.
 - 不變:`{}`/未給 find 為全部、`$in:[]` 恆假、受支援運算子(`$ne $gt $gte $lt $lte $in $nin` 與欄位等值、`$and`、`$or`)之 SQL 與 values(以 1500 筆隨機白名單 find 差分驗證:HEAD 與現行 mongo-sql 輸入之 SQL/values 逐字相同、命中集合相同,僅限不含 B33/B36 轉譯類者)、Date(`opt.nin` 表名守門為 mongo-sql 時代之性質,第 58 項後已移除,`$nin` 於含 `$` 之表名亦可用,C8).
 
 ## 〔delAll 與 find 之頂層語意〕(主控 2026-10-16 依使用者裁示寫入;全系列規格)
 
 - **`delAll()` 不給條件就是全刪;給條件才是部分刪除.**「不給條件」指:未傳 find、傳 `undefined`、或傳空物件 `{}`——三者皆為全部(select 亦同).
 - **傳了值但不是條件物件者一律 reject**(使用者裁示 B):`null`、陣列、字串、數值、布林、函數、Date、RegExp、Map、Set、類別實例等,以整批性錯誤 reject,不得視同 `{}` 而全刪.適用於所有接受 find 之函數.
-- 規格出處:`C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md` 〈一之一〉.本條未實作前,本套件之現況若與此不符,屬待修(排程第 33 項),不得以「現況如此」為由維持.
+- 規格出處:`<主控>\dspec\w-orm系列條件語法支援盤點.md` 〈一之一〉.本條未實作前,本套件之現況若與此不符,屬待修(排程第 33 項),不得以「現況如此」為由維持.
 - **本套件實作狀態(run02,2026-10-17)**:已實作——`src/cvFind.mjs` 之 `cvFind`(原 `doFind`)僅接受 `undefined` 與一般物件;`select`、`delAll` 共用;`selectByPk`/`del` 之條件由主鍵值構成,不受影響.對應測試見〈條件(find)之支援範圍〉.
 
 ## 〔系列條件白名單〕(使用者 2026-10-17 裁示;主控寫入)
 
-- 全文與定案細節在 `C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md`〈一之三〉;本節為摘要,兩者不一致時以 dspec 為準.
+- 全文與定案細節在 `<主控>\dspec\w-orm系列條件語法支援盤點.md`〈一之三〉;本節為摘要,兩者不一致時以 dspec 為準.
 - **只支援白名單,其他一律不支援(reject,整批性錯誤,不得靜默忽略)**:
   1. 頂層:未給、`undefined`、`{}` 為全部;其餘須為條件物件,否則 reject(〈delAll 與 find 之頂層語意〉).
   2. 欄位直接等值 `{欄: 純量}`,多欄隱含 AND.

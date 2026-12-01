@@ -1,5 +1,7 @@
 /* eslint-disable no-extend-native, no-sparse-arrays, no-control-regex, no-throw-literal -- 測試刻意以稀疏陣列、控制字元與暫時汙染原型(finally 還原)驗證檢核器 */
 import assert from 'assert'
+import fs from 'fs'
+import vm from 'vm'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import { cvFind, cvOrder, cvKey, cvColumn } from '../src/cvFind.mjs'
 import { buildSelect, buildDelete } from '../src/buildSql.mjs'
@@ -981,6 +983,105 @@ describe('cvOrder (S7, S14)', function() {
         }
         assert.deepStrictEqual(o, [N({ c: 'a', dir: 'asc', nulls: null })])
         assert.strictEqual(buildSelect('t', null, o).query, `${S} order by "a" asc`)
+    })
+})
+
+
+//第 789 項: order 之一般物件判定改由 wsemi isPlainObj 單一擁有(dspec〈輸入參數之檢測機制〉表 O1、§4 V4: 原型為 Object.prototype 或 null,
+//含他 realm 之原生 Object 原型; 只看原型, 不讀 Symbol.toStringTag; 判型拋錯回 false). 規格句: 規則帳本 R3 第 789 項之列.
+describe('cvOrder: the plain-object judgment is wsemi isPlainObj (prototype only, V4 O1; item 789)', function() {
+    let PLAIN = 'invalid order: order must be a plain object at [order]'
+
+    it('accepts a plain object from another realm (vm context), like one from this realm', function() {
+        //O1: 他 realm 之原生 Object 原型亦為一般物件(修前之自寫版以原型 === 本 realm 之 Object.prototype 判定而拒絕)
+        let o = vm.runInNewContext('({ a: "desc", b: "asc nulls first" })')
+        assert.deepStrictEqual(cvOrder(o), [N({ c: 'a', dir: 'desc', nulls: null }), N({ c: 'b', dir: 'asc', nulls: 'first' })])
+        assert.deepStrictEqual(cvOrder(vm.runInNewContext('Object.assign(Object.create(null), { a: "asc" })')), [N({ c: 'a', dir: 'asc', nulls: null })])
+    })
+
+    it('accepts a null-prototype object (control: unchanged)', function() {
+        assert.deepStrictEqual(cvOrder(Object.assign(Object.create(null), { a: 'asc' })), [N({ c: 'a', dir: 'asc', nulls: null })])
+    })
+
+    it('reads a valid order without any get trap: Symbol.toStringTag is not read (V4)', function() {
+        let gets = []
+        let p = new Proxy({ a: 'asc' }, {
+            get(t, k, r) {
+                gets.push(String(k))
+                return Reflect.get(t, k, r)
+            },
+        })
+        assert.deepStrictEqual(cvOrder(p), [N({ c: 'a', dir: 'asc', nulls: null })])
+        assert.deepStrictEqual(gets, [], 'the judgment and the key read use the prototype and own descriptors only')
+    })
+
+    it('a tag that pretends to be another kind does not change the judgment: get trap faking Array is still a plain object', function() {
+        let p = new Proxy({ a: 'desc' }, {
+            get(t, k, r) {
+                return k === Symbol.toStringTag ? 'Array' : Reflect.get(t, k, r)
+            },
+        })
+        assert.deepStrictEqual(cvOrder(p), [N({ c: 'a', dir: 'desc', nulls: null })])
+    })
+
+    it('an own Symbol.toStringTag data property is rejected by the symbol-key rule, not by the tag (message changed in item 789)', function() {
+        assert.strictEqual(msgOf(() => cvOrder({ [Symbol.toStringTag]: 'Array', a: 'asc' })), 'invalid order: symbol key is not allowed at [order]')
+    })
+
+    it('an arguments object (prototype Object.prototype) is rejected by the non-enumerable length (message changed in item 789)', function() {
+        let args = (function() {
+            return arguments
+        })('asc')
+        assert.ok(/^invalid order: non-enumerable property \[length\] is not allowed at \[order\]$/.test(msgOf(() => cvOrder(args))), msgOf(() => cvOrder(args)))
+    })
+
+    it('a Proxy whose get trap throws is accepted when its prototype and own descriptors are readable (get is never called; behavior changed in item 789)', function() {
+        let boom = () => {
+            throw new Error('SECRET-get')
+        }
+        assert.deepStrictEqual(cvOrder(new Proxy({ a: 'asc' }, { get: boom })), [N({ c: 'a', dir: 'asc', nulls: null })])
+        assert.deepStrictEqual(cvOrder(new Proxy({}, { get: boom })), [])
+    })
+
+    let others = [
+        ['another-realm array', () => vm.runInNewContext('["a"]')],
+        ['another-realm class instance', () => vm.runInNewContext('class C {}; new C()')],
+        ['another-realm Date', () => vm.runInNewContext('new Date(0)')],
+        ['another-realm Map', () => vm.runInNewContext('new Map([["a", "asc"]])')],
+        ['another-realm function', () => vm.runInNewContext('(function () {})')],
+        ['class instance', () => new Foo()],
+        ['Object.create(class instance)', () => Object.create(new Foo())],
+        ['object whose prototype is a null-prototype object', () => Object.create(Object.create(null))],
+        ['Proxy whose getPrototypeOf returns Array.prototype', () => new Proxy({ a: 'asc' }, { getPrototypeOf: () => Array.prototype })],
+        ['array', () => ['a']],
+        ['Date', () => new Date(0)],
+        ['Map', () => new Map([['a', 'asc']])],
+        ['Error', () => new Error('x')],
+        ['Uint8Array', () => new Uint8Array(2)],
+        ['String wrapper', () => Object('ab')],
+        ['function', () => function() {}],
+        ['number', () => 5],
+        ['string', () => 'a desc'],
+    ]
+    others.forEach(([label, f]) => {
+        it(`still rejects ${label} as not a plain object (prototype-based)`, function() {
+            assert.strictEqual(msgOf(() => cvOrder(f())), PLAIN)
+        })
+    })
+
+    it('owns no local plain-object judgment: cvFind.mjs imports wsemi isPlainObj once and src has no isPlainObject', function() {
+        //去除註解後以識別字比對(盲點: 以字串拼接組出之名稱; 本守門只防自寫版回流)
+        let strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+        let reLocal = /\bisPlainObject\b/
+        assert.ok(reLocal.test(strip('export let isPlainObject = (v) => {\n')), 'positive control: the scan detects the old local definition')
+        assert.ok(!reLocal.test(strip('//isPlainObject was removed\n')), 'comments are ignored')
+        let files = fs.readdirSync('./src').filter((f) => /\.mjs$/.test(f))
+        assert.ok(files.length >= 5, `scanned ${files.length} files`)
+        for (let f of files) {
+            assert.ok(!reLocal.test(strip(fs.readFileSync(`./src/${f}`, 'utf8'))), f)
+        }
+        let cv = fs.readFileSync('./src/cvFind.mjs', 'utf8')
+        assert.strictEqual((cv.match(/^import isPlainObj from 'wsemi\/src\/isPlainObj\.mjs'\r?$/gm) || []).length, 1)
     })
 })
 
