@@ -1,6 +1,6 @@
 import util from 'util'
 import assert from 'assert'
-import { USER, PW, urlOf, leakErr, fakeOf, build, runOp } from './tools/fakePg.mjs'
+import { USER, PW, urlOf, leakErr, fakeOf, build, runOp, withDatePollution } from './tools/fakePg.mjs'
 import { collectOp } from './tools/readableInputs.mjs'
 
 
@@ -195,12 +195,24 @@ describe('F3 pgRun: client.query()之reject為外來值', function() {
 
 describe('F4 pgEnd: client.end()之reject為外來值', function() {
 
-    for (let [name, run] of OPS) {
+    //讀取類(select、selectByPk): 與修改前一樣, 關閉失敗以遮罩副本reject; 寫入類(createTable、insert、insertBulk、save、del、delAll)於寫入完成之後之關閉失敗不reject,
+    //改送診斷(第1個站點外之diag出口, 摘要與遮罩見unit-end-after-write E1), 寫入未完成(失敗之呼叫)之關閉失敗維持reject(見unit-end-after-write E2)
+    for (let [name, run] of OPS.filter(([name]) => name === 'select' || name === 'selectByPk')) {
         it(`[${name}] finally中end()reject含憑證之錯誤: reject為遮罩副本(與修改前一樣以其取代結果)`, async function() {
             let orig = leakErr()
             let r = await runOp(build(fakeOf({ end: () => orig })), run)
             assert.ok(r.has, `${name} end失敗須reject`)
             isLeakMasked(r.rej, orig, name)
+        })
+    }
+
+    for (let [name, run] of OPS.filter(([name]) => name !== 'select' && name !== 'selectByPk')) {
+        it(`[${name}] 寫入完成後end()reject含憑證之錯誤: 呼叫不reject(診斷經單一出口, 憑證遮罩, 見unit-end-after-write)`, async function() {
+            let got = []
+            let r = await runOp(build(fakeOf({ end: () => leakErr() }), { funLog: (...a) => got.push(a) }), run)
+            assert.ok(!r.has, `${name} 寫入完成後end失敗不得reject`)
+            assert.strictEqual(got.length, 1)
+            noLeak(got, name)
         })
     }
 
@@ -274,15 +286,19 @@ describe('F6 createTable讀取樣本物件: 其存取器拋出之值不轉出, �
         assert.ok(r2.has && r2.rej !== plain && r2.rej.message === 'invalid sample: must be a readable value', String(r2.rej && r2.rej.message))
     })
 
-    it('樣本為toString拋出含憑證錯誤之物件(組成obj[...]訊息時之字串化執行使用端程式): 遮罩', async function() {
+    it('樣本為toString拋出含憑證錯誤之物件: 固定訊息(R22)不字串化樣本, toString不被執行, 錯誤不含憑證', async function() {
+        let called = 0
         let o = {
             toString() {
+                called++
                 throw leakErr()
             }
         }
-        //無自有鍵之樣本走「not an effective object」之固定訊息路徑, 組成該訊息時字串化樣本而執行其toString
+        //無自有鍵之樣本走「not an effective object」之固定訊息路徑: 訊息不含樣本之任何文字, 不執行其toString(修前組成obj[...]時字串化樣本而執行使用端程式)
         let r = await runOp(build(fakeOf()), (w) => w.createTable('tdiag', 'id', Object.create(o)))
         assert.ok(r.has)
+        assert.strictEqual(r.rej.message, 'invalid createTable: sample is not an effective object')
+        assert.strictEqual(called, 0)
         noLeak(r.rej)
     })
 
@@ -297,7 +313,7 @@ describe('O 本套件自身以固定詞彙組成之錯誤不經遮罩(D3-b): 密
         ['O1 createTable表名不合', (w) => w.createTable('bad;name', 'id', { id: 1 }), 'invalid createTable'],
         ['O2 createTable主鍵名不合', (w) => w.createTable('tdiag', 'bad pk', { id: 1 }), 'invalid createTable'],
         ['O3 createTable欄名不合', (w) => w.createTable('tdiag', 'id', { 'bad key': 1 }), 'unsupported column'],
-        ['O4 createTable樣本非物件(obj[..])', (w) => w.createTable('tdiag', 'id', 'not-an-object'), 'effective object'],
+        ['O4 createTable樣本非物件(固定詞彙)', (w) => w.createTable('tdiag', 'id', 'not-an-object'), 'effective object'],
         ['O5 select條件不合(cvFind)', (w) => w.select({ $foo: 1 }), 'unsupported operator'],
         ['O6 select排序不合(cvOrder)', (w) => w.select({}, { 'bad key': 'asc' }), 'invalid order'],
         ['O7 delAll條件不合', (w) => w.delAll({ $foo: 1 }), 'unsupported operator'],
@@ -336,25 +352,8 @@ describe('O 本套件自身以固定詞彙組成之錯誤不經遮罩(D3-b): 密
 
     it('O16 select與delAll之語句核對失敗(建句後之fail-closed, Object.prototype被資料型汙染時觸發): 本套件自身訊息原樣(密碼為其中之詞)', async function() {
         let word = 'internal statement check failed'
-        //觸發法同unit-sqlbuild: Object.prototype.isRawInstance之getter就地改寫knex所讀之Date, 語句與條件不符而fail-closed
-        let polluted = async (fn) => {
-            // eslint-disable-next-line no-extend-native
-            Object.defineProperty(Object.prototype, 'isRawInstance', {
-                configurable: true,
-                get() {
-                    if (this instanceof Date) {
-                        this.setTime(0)
-                    }
-                    return undefined
-                },
-            })
-            try {
-                return await fn()
-            }
-            finally {
-                delete Object.prototype.isRawInstance
-            }
-        }
+        //觸發法同unit-sqlbuild: Object.prototype.isRawInstance之getter就地改寫knex所讀之Date, 語句與條件不符而fail-closed(共用withDatePollution)
+        let polluted = withDatePollution
         let d = () => new Date(Date.UTC(2025, 0, 1))
         for (let [name, run, ev] of [['select', (w) => w.select({ d: d() }), 'select'], ['delAll', (w) => w.delAll({ d: d() }), 'delAll']]) {
             let b = await polluted(() => runOp(build(fakeOf()), run))

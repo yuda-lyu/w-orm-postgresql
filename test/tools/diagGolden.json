@@ -15,7 +15,7 @@
         "kind": "Error"
       },
       {
-        "err": "obj[not-an-object] is not an effective object",
+        "err": "invalid createTable: sample is not an effective object",
         "kind": "Error"
       },
       {
@@ -132,7 +132,7 @@
         "error",
         "createTable",
         "not-an-object",
-        "obj[not-an-object] is not an effective object"
+        "invalid createTable: sample is not an effective object"
       ],
       [
         "done",
@@ -329,7 +329,7 @@
         "kind": "Error"
       },
       {
-        "err": "obj[not-an-object] is not an effective object",
+        "err": "invalid createTable: sample is not an effective object",
         "kind": "Error"
       },
       {
@@ -446,7 +446,7 @@
         "error",
         "createTable",
         "not-an-object",
-        "obj[not-an-object] is not an effective object"
+        "invalid createTable: sample is not an effective object"
       ],
       [
         "done",

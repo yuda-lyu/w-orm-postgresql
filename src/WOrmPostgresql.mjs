@@ -12,8 +12,9 @@ import isarr from 'wsemi/src/isarr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
-import isint from 'wsemi/src/isint.mjs'
+import isnbr from 'wsemi/src/isnbr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
+import istime from 'wsemi/src/istime.mjs'
 import evem from 'wsemi/src/evem.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
@@ -25,16 +26,6 @@ import { cvFind, cvOrder, cvKey, isDateValue, dateTimeOf } from './cvFind.mjs'
 import { genInsert, genConflict, cvColumns, quoteKey, isColumnName, cvTable } from './cvWrite.mjs'
 import lowerFindEq from 'wsemi/src/lowerFindEq.mjs'
 import { buildSelect, buildDelete, quoteTable, isSysCol } from './buildSql.mjs'
-
-
-//pgBools, PostgreSQL boolean輸入字串之對照(去空白、不分大小寫; PG接受唯一前綴), 供insert之returnList比對輸入主鍵與BOOLEAN欄回傳值; null原型避免繼承名稱
-let pgBools = Object.create(null)
-;['t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1'].forEach((s) => {
-    pgBools[s] = true
-})
-;['f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0'].forEach((s) => {
-    pgBools[s] = false
-})
 
 
 /**
@@ -59,7 +50,7 @@ let pgBools = Object.create(null)
  * 選項容器本身不可讀者名稱為容器名(invalid opt|option)。複製之後讀取複本所拋者(如原型上之存取器)不在此列，本套件只讀自有可列舉屬性，原型上之id視為缺主鍵。error事件之data：入口階段(選項與資料之讀取、判定與複製)之拒絕為null，其後之整批拒絕(如invalid id)與逐筆失敗不變。
  * 例外：opt.logDetail與opt.funLog由wsemi之getDiag處置(診斷出口永不失敗)；find之不可讀由wsemi之cvOrmFind以其固定詞彙處置。
  * 主鍵恆不補值(本套件無autoGenPk)：未帶或給了而無效者(包裝物件、物件、陣列、Symbol、BigInt、NaN、無效Date等)一律拒絕，number、boolean、真Date為型別化主鍵欄位之有效值並原樣交給驅動(布林於WHERE為IS TRUE/IS FALSE字面值，其餘為綁定參數)。
- * 診斷輸出與遮罩(w-orm系列規則，由wsemi之getDiag單一擁有，本套件只宣告秘密來源與呼叫點，規格見R-DIAG-01)：本套件會寫console之情形有二：change與error事件之訂閱函數拋錯(拋錯被吞下，不影響操作之結果與時機)；操作所用之連線於建立後被後端或網路非同步中斷(label為'client error')。
+ * 診斷輸出與遮罩(w-orm系列規則，由wsemi之getDiag單一擁有，本套件只宣告秘密來源與呼叫點，規格見R-DIAG-01)：本套件會寫console之情形有三：change與error事件之訂閱函數拋錯(拋錯被吞下，不影響操作之結果與時機)；操作所用之連線於建立後被後端或網路非同步中斷(label為'client error')；寫入類操作(createTable、insert、insertBulk、save、del、delAll)已定案之後關閉連線失敗(label為'client end failed'，該次操作不reject)。
  * 後者原為未捕捉例外(驅動於連線無進行中語句時發出之'error'事件無人監聽)，使行程終止並把後端錯誤原文印到stderr；現各連線建立即掛監聽，吸收該事件並輸出安全摘要(不含錯誤原文)，不再終止行程，該次操作以既有之失敗通道回報(驅動令進行中與其後之語句reject：整批reject、save預讀reject、del逐筆回ok:0與err)，不新增事件或回傳形狀。
  * 預設只輸出固定標籤與不含個資之摘要(如console.log('change handler threw', { mode: 'insert', errType: 'Error' })、console.log('client error', { mode: 'select', errType: 'DatabaseError', errCode: '57P01' }))，不含資料值、id、使用者識別、後端錯誤原文與連線憑證；
  * opt.logDetail為true時輸出訂閱函數拋出之值或連線中斷之錯誤經遮罩後的副本(console.log(label, 細節))，opt.funLog為函數時改交由它收(label, safe, detail)而不寫console；副本之形態(Error、Map/Set、二進位、函數、存取器等之表示)見wsemi之getDiag。
@@ -171,19 +162,18 @@ function WOrmPostgresql(opt = {}) {
     //型別與欄位不符者由PostgreSQL回報, 各函數再依其規格處置
     //僅接受原始值(字串、數值、布林)與真Date(內部槽判定), 包裝物件(Object(5)等)與其他物件一律無效(非純量值不得進入條件)
     function idReasonOf(pkv) {
-        let t = typeof pkv
-        if (t === 'string') {
+        if (isstr(pkv)) {
             //空字串無效; 含NUL或孤立代理字元者無效(後者經UTF-8送出會變為U+FFFD, 令del誤刪主鍵為U+FFFD之列), 判定由wsemi chkOrmStr單一擁有;
             //首尾皆$之字串為一般字面值(主鍵值恆為綁定參數, 不具引用義)
             return pkv === '' ? 'string is empty' : chkOrmStr(pkv)
         }
-        if (t === 'undefined') {
+        if (pkv === undefined) {
             return 'primary key is missing'
         }
-        if (t === 'number') {
+        if (isnbr(pkv)) {
             return isnum(pkv) ? null : 'unsupported primary key value'
         }
-        if (t === 'boolean') {
+        if (isbol(pkv)) {
             return null
         }
         //真Date(有效時間值)且不帶自有屬性/非Date原型(裝飾過之Date於各站點會被不同函數以不同方式解讀)
@@ -316,20 +306,37 @@ function WOrmPostgresql(opt = {}) {
         return code === '22P02' || code === '22007'
     }
 
-    //getValueType
+    //reIsoTime, ISO時刻字串之形狀: YYYY-MM-DDTHH:mm:ss, 可有小數秒, 可尾綴Z(其餘如+08:00、僅日期、無秒者皆非此形狀); 時刻是否實際存在另以wsemi istime逐欄驗證
+    let reIsoTime = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z?$/
+
+    //getValueType, 依樣本值之JS型別推定欄位型別, 回傳固定常數(不含呼叫端字串):
+    //  字串: 形如ISO且實際存在之時刻(年0000不為PostgreSQL接受)為TIMESTAMPTZ, 其餘為TEXT(含+08:00、僅日期、不存在之日期時間)
+    //  數值: 整數且在int32內為INTEGER, 逾int32而在int64內(開區間, 不含±2^63)為BIGINT, 其餘(逾int64含±2^63、Infinity、NaN、非整數)為DOUBLE PRECISION; 數字字串屬字串而為TEXT
+    //  布林: BOOLEAN; null: TEXT; Date(內部槽判定, 含子類別、帶自有屬性、null原型、跨realm者, 不呼叫其任何方法): TIMESTAMPTZ, 無效Date回傳null由呼叫端拒絕; 其餘(物件、陣列、undefined等): JSONB
+    //  BIGINT經驅動讀回為字串(JS number無法安全表示64位元整數), 見README
     function getValueType(value) {
         if (isstr(value)) {
-            let isoTimeRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z)?$/
-            return isoTimeRegex.test(value) ? 'TIMESTAMPTZ' : 'TEXT'
+            let m = reIsoTime.exec(value)
+            return m !== null && !m[1].startsWith('0000-') && istime(m[1]) ? 'TIMESTAMPTZ' : 'TEXT'
         }
-        else if (isnum(value)) {
-            return isint(value) ? 'INTEGER' : 'DOUBLE PRECISION'
+        else if (isnbr(value)) {
+            if (!Number.isInteger(value)) {
+                return 'DOUBLE PRECISION'
+            }
+            if (value >= -2147483648 && value <= 2147483647) {
+                return 'INTEGER'
+            }
+            //int64範圍取開區間(-2^63, 2^63): ±2^63皆為可精確表示之double, 比較時不產生誤差; 其中-2^63之十進位文字(String(-(2**63))為-9223372036854776000)逾int64下界而不被BIGINT欄收下, 故與2^63同歸DOUBLE PRECISION
+            return value > -(2 ** 63) && value < 2 ** 63 ? 'BIGINT' : 'DOUBLE PRECISION'
         }
         else if (isbol(value)) {
             return 'BOOLEAN'
         }
         else if (value === null) {
             return 'TEXT'
+        }
+        else if (isDateValue(value)) {
+            return Number.isNaN(dateTimeOf(value)) ? null : 'TIMESTAMPTZ'
         }
         else {
             return 'JSONB'
@@ -345,6 +352,13 @@ function WOrmPostgresql(opt = {}) {
         return e
     }
 
+    //訊息一律為固定詞彙, 不回顯呼叫端給的值(R22; 形狀同invalid createTable: ...): 樣本非有效物件、select之find與selectByPk之主鍵於結果型別不合時
+    let MSG_BAD_SAMPLE = 'invalid createTable: sample is not an effective object'
+    let MSG_BAD_FIND = 'can not select by find'
+    let MSG_BAD_PK = 'can not select by pk'
+    let MSG_BAD_MATCH = 'invalid insert: can not match the inserted rows to the input'
+    let MSG_TOO_WIDE = 'invalid insert: too many columns'
+
     //readErrs, mkReadErr, isReadErr: 「呼叫端給的值不可讀」之拒絕(R19之S34、S40, 對齊A4): mkReadErr建立固定詞彙錯誤invalid <名稱>: must be a readable value(不含值與原例外文字;
     //name為該輸入之名稱: data、option、option.<鍵>、pk、cl、sample)並登錄為自有錯誤與不可讀拒絕; 此類拒絕(入口階段: 選項與資料之讀取、判定與複製)之error事件其data引數一律為null
     //(不把不可讀之值交給訂閱函數), 由emitError單點判定(isReadErr以WeakSet判定, 不讀錯誤物件之任何屬性), 各入口不須逐點傳null
@@ -358,29 +372,13 @@ function WOrmPostgresql(opt = {}) {
         return err !== null && typeof err === 'object' && readErrs.has(err)
     }
 
-    //textOfValue, 組成obj[<值>] is not an effective object所用之文字: String(v)可能拋錯(原型為null之物件、toString為拋錯之函數等), 此時改用內部標籤,
-    //使可讀而型別不符之樣本照既有訊息拒絕, 不被誤判為不可讀(R19)
-    let textOfValue = (v) => {
-        try {
-            return String(v)
-        }
-        catch (err) {
-            try {
-                return Object.prototype.toString.call(v)
-            }
-            catch (err2) {
-                return 'unknown'
-            }
-        }
-    }
-
     //genSqlForCreateTable, 表名(cvTable)、欄名鍵與主鍵名(isColumnName)先檢核再以雙引號引用(與INSERT、UPDATE、find之引用一致, 不折為小寫),
     //型別為getValueType之固定常數集合, 不含呼叫端字串; 不合者拋Error(訊息不回顯該值), 此時尚未送出任何語句(R9, W4)
     function genSqlForCreateTable(tableName, pk, obj) {
 
-        //check, iseobj以for..in判定而含繼承可列舉鍵, 但欄位只取自有鍵(Object.entries), 故另要求至少一個自有鍵(否則建出零欄表)
-        if (!iseobj(obj) || Object.keys(obj).length === 0) {
-            throw ownErr(`obj[${textOfValue(obj)}] is not an effective object`)
+        //check, iseobj要求至少一個自有可列舉字串鍵(wsemi)而與欄位來源(自有鍵, Object.entries)一致, 不另以Object.keys重複判定; 訊息為固定詞彙, 不回顯樣本之任何文字(R22)
+        if (!iseobj(obj)) {
+            throw ownErr(MSG_BAD_SAMPLE)
         }
 
         //table
@@ -403,12 +401,21 @@ function WOrmPostgresql(opt = {}) {
                 throw ownErr(`invalid createTable: unsupported column name at [${i}]`)
             }
             let type = getValueType(value)
+            if (type === null) {
+                //無效Date(Invalid Date): 無可寫入之時刻, 於送出任何語句之前拒絕; 只報位置, 不回顯值
+                throw ownErr(`invalid createTable: invalid date value at [${i}]`)
+            }
             let c = `  ${quoteKey(key)} ${type}`
             if (key === pk) {
                 c = `${c} PRIMARY KEY`
             }
             return c
         })
+
+        //零欄防線: 欄位只取自上一步一次讀取之Object.entries, 以其結果為準(樣本之鍵於兩次讀取之間改變者, 不得建出零欄表)
+        if (columns.length === 0) {
+            throw ownErr(MSG_BAD_SAMPLE)
+        }
 
         //c
         let c = `CREATE TABLE ${table} (\n${columns.join(',\n')}\n);`
@@ -601,6 +608,24 @@ function WOrmPostgresql(opt = {}) {
         }
     }
 
+    //pgClose, 寫入類函數(createTable、insert、insertBulk、save、del、delAll)於finally關閉連線之單一出口(R23): done為true者(資料庫已提交, 或單一非交易語句已成功; 即該次操作未失敗)
+    //關閉連線之失敗不再reject: 資料庫之結果已確定, 呼叫端據reject會誤判為未寫入而重做; 失敗改走既有之診斷出口(diag, 標籤client end failed, 摘要為{ mode, errType, errCode }, 細節經遮罩),
+    //呼叫端得原本之結果, 亦不發error事件(操作並未失敗); done為false者(操作已失敗, 將以該失敗reject)維持既有行為, 關閉失敗之錯誤照舊自pgEnd拋出。
+    //讀取類函數(select、selectByPk)不經此(無提交點, 不在R23範圍), 其關閉失敗維持reject
+    //提交之確認訊息遺失(COMMIT已於伺服端生效而客戶端未收到回覆)為無從消除之固有限制, 見README Known limits
+    async function pgClose(client, mode, done) {
+        if (!done) {
+            await pgEnd(client)
+            return
+        }
+        try {
+            await pgEnd(client)
+        }
+        catch (err) {
+            diag('client end failed', { mode, ...diag.brief(err) }, () => err)
+        }
+    }
+
     //clearCache
     function clearCache() {
         _cache = null
@@ -632,13 +657,21 @@ function WOrmPostgresql(opt = {}) {
         _cache[key] = cloneDeep(data) //與外部使用數據脫勾
     }
 
-    //insertBatches, 分批送出插入語句並以交易包覆, 回傳實際插入筆數, 供insert與insertBulk共用
+    //insertBatches, 分批送出插入語句並以交易包覆, 回傳實際插入筆數(returnPk為true者另回傳逐筆結果list), 供insert與insertBulk共用
     //PostgreSQL之協定以int16記綁定參數個數故上限為65535, 單一語句可送之筆數受欄位數所限,
     //超出者須分批送出; 分批後單語句之原子性已不足以維持[失敗即不留下部份寫入], 故一律以交易包覆,
     //令單批與分批之保證來源一致而不因批數而異
     //兩函數之衝突政策由useConflict區分, 語句各自獨立:
     //  true : 添加ON CONFLICT DO NOTHING, 已存在主鍵者跳過而不中斷整批, 為insert之語義
     //  false: 不添加, 任一筆撞主鍵之唯一約束即整句失敗且不寫入任何一筆, 為insertBulk之全有全無語義
+    //returnPk為true者(insert之returnList; 恆與useConflict同為true)之逐筆結果由資料庫逐筆判定, 不於JS端比對主鍵(R20):
+    //  1. 各批照常送出(語句與returnPk為false者逐字相同, 不附RETURNING), 以該批之rowCount判定: 等於該批筆數為全部插入, 為0為全部未插入, 兩者不多送任何語句
+    //  2. 某批為部分插入、部分略過(0 < rowCount < 該批筆數)者, 單看筆數無從知道是哪幾筆: 立即(不再送其後之批)ROLLBACK整個交易, 開新交易,
+    //     依輸入序對每筆輸入各送一個單列INSERT ... ON CONFLICT DO NOTHING, 以各句之rowCount(1為插入、0為略過)為該筆結果, 全部成功才COMMIT;
+    //     結果取自實際提交之那個交易, 第一次交易之筆數不參與; 單列語句僅含該列自有之鍵(缺鍵於多列語句為DEFAULT, 於單列語句為不列該欄, 語義相同)
+    //  3. 任何失敗(驅動拋錯、rowCount不是可用之筆數)皆發生於COMMIT之前並ROLLBACK後原樣拋出(筆數不可用者為固定訊息MSG_BAD_MATCH, 不回顯輸入); COMMIT成功之後結果已算定, 不再有會拋錯之運算或語句(僅剩連線關閉, 見pgClose)
+    //  4. 單列有值鍵數逾65535者於送出該列所在之批之前拒絕(MSG_TOO_WIDE; 其前已送出之批隨交易ROLLBACK); 單列語句之綁定參數不多於該列於批內之有值鍵數, 故重做階段不須再檢
+    //returnPk為false者語句、結果與修前相同
     let insertBatches = async (client, data, useConflict, returnPk = false) => {
 
         //nCols, 取各筆欄位數之最大值
@@ -661,9 +694,10 @@ function WOrmPostgresql(opt = {}) {
 
         try {
 
-            //nIns, rows
+            //nIns, flags(returnPk為true者: 依輸入序之逐筆結果, 1為插入、0為略過)
             let nIns = 0
-            let rows = []
+            let flags = []
+            let mixed = false
 
             //each batch
             for (let dt of ltdata) {
@@ -671,14 +705,15 @@ function WOrmPostgresql(opt = {}) {
                 //mr, 手寫參數化INSERT, 所有值皆以綁定參數送出(見cvWrite)
                 let mr = genInsert(cl, dt)
 
+                //returnPk之單列綁定參數逾協定上限(65535)者於送出之前拒絕(單列之有值鍵數逾上限, 分批無法再切小; returnPk為false者不變)
+                if (returnPk && mr.values.length > 65535) {
+                    throw new Error(MSG_TOO_WIDE)
+                }
+
                 //sql
                 let sql = mr.query
                 if (useConflict) {
                     sql = `${sql} ${genConflict(pkName)}`
-                }
-                if (returnPk) {
-                    //RETURNING僅回傳實際插入之列, 供逐筆結果映回輸入序
-                    sql = `${sql} RETURNING ${quoteKey(pkName)}`
                 }
 
                 //insert
@@ -687,11 +722,60 @@ function WOrmPostgresql(opt = {}) {
                 //nIns
                 nIns += r.rowCount
 
-                //rows, 分批時逐批收集再串接
-                if (returnPk) {
-                    rows = rows.concat(get(r, 'rows', []))
+                //returnPk為false者至此為止, 語句與結果同修前
+                if (!returnPk) {
+                    continue
                 }
 
+                //nBatch, 該批實際插入筆數須為0..該批筆數之整數, 否則無從判定(如驅動回傳之筆數不可用)而於COMMIT之前拒絕
+                let nBatch = r.rowCount
+                if (!Number.isInteger(nBatch) || nBatch < 0 || nBatch > size(dt)) {
+                    throw new Error(MSG_BAD_MATCH)
+                }
+
+                //全部插入, 全部未插入: 由筆數即可判定, 不多送語句
+                if (nBatch === size(dt) || nBatch === 0) {
+                    dt.forEach(() => {
+                        flags.push(nBatch === 0 ? 0 : 1)
+                    })
+                    continue
+                }
+
+                //部分插入, 部分略過: 單看筆數無從知道是哪幾筆, 不再送其後之批, 改逐筆重做
+                mixed = true
+                break
+
+            }
+
+            //redo, 部分插入者: 整個交易ROLLBACK後開新交易, 依輸入序逐筆送單列INSERT, 以各句之rowCount(1插入、0略過)為該筆結果(資料庫之判定)
+            //結果與筆數皆取自此交易, 第一次交易(已回滾)者不參與; 重做亦於COMMIT之前完成, 任一步失敗由catch之ROLLBACK收束
+            if (mixed) {
+                await pgRun(client, pgq('ROLLBACK', []))
+                await pgRun(client, pgq('BEGIN', []))
+                nIns = 0
+                flags = []
+                for (let v of data) {
+                    let mr = genInsert(cl, [v])
+                    let r = await pgRun(client, pgq(`${mr.query} ${genConflict(pkName)}`, mr.values))
+                    let n = r.rowCount
+                    if (n !== 0 && n !== 1) {
+                        throw new Error(MSG_BAD_MATCH)
+                    }
+                    nIns += n
+                    flags.push(n === 0 ? 0 : 1)
+                }
+            }
+
+            //list, 逐筆結果(returnPk為false者為null), 於COMMIT之前算定
+            let list = null
+            if (returnPk) {
+                list = flags.map((nInserted) => {
+                    return {
+                        n: 1,
+                        nInserted,
+                        ok: 1,
+                    }
+                })
             }
 
             //commit
@@ -699,7 +783,7 @@ function WOrmPostgresql(opt = {}) {
 
             return {
                 nIns,
-                rows,
+                list,
             }
         }
         catch (err) {
@@ -712,69 +796,21 @@ function WOrmPostgresql(opt = {}) {
 
     }
 
-    //genInsertList, 依RETURNING所回傳之主鍵值映回輸入序, 產生與輸入等長且保序之逐筆結果
-    //後端回傳之型別未必與輸入相同(如TIMESTAMPTZ欄位輸入字串而回傳Date物件), 直接比對必然落空,
-    //故依回傳值之實際型別決定正規化方式, 且兩側共用同一函數
-    //不採[一律嘗試解析為日期]之通用寫法, 因主鍵為文字欄位而值形如'2025'與'2025-01-01'者
-    //將正規化為同值而誤判, 依實際型別分流則無此問題
-    //同批含重複主鍵時RETURNING僅回傳一次, 故以首次出現者為已插入, 其餘視為已存在而跳過
-    let genInsertList = (data, rows) => {
-
-        //isDateCol, 以回傳值之實際型別判定
-        let isDateCol = size(rows) > 0 && rows[0][pkName] instanceof Date
-
-        //pkType, 回傳主鍵值之JS型別(number為INTEGER/SMALLINT/REAL/DOUBLE PRECISION, boolean為BOOLEAN; 其餘如文字、BIGINT與NUMERIC皆為字串)
-        let pkType = size(rows) > 0 ? typeof rows[0][pkName] : ''
-
-        //normPk
-        //輸入為字串而欄位為數值或布林時(如INTEGER欄輸入'01'、' 3 ',BOOLEAN欄輸入't'、'0'), PG會依欄位型別轉換後寫入, 回傳值為轉換後之number/boolean,
-        //故輸入側須做同樣轉換才比得上; 文字欄位(回傳為字串)維持原值, 不做任何轉換
-        let normPk = (v) => {
-            if (isDateCol) {
-                return new Date(v).toISOString()
-            }
-            if (typeof v === 'string' && pkType === 'number' && v.trim() !== '' && !Number.isNaN(Number(v))) {
-                return String(Number(v))
-            }
-            if (typeof v === 'string' && pkType === 'boolean' && pgBools[v.trim().toLowerCase()] !== undefined) {
-                return String(pgBools[v.trim().toLowerCase()])
-            }
-            return String(v)
-        }
-
-        //setIns, 實際插入之主鍵
-        let setIns = new Set()
-        rows.forEach(function(v) {
-            setIns.add(normPk(get(v, pkName))) //資料庫回傳列
-        })
-
-        //ltres
-        let setSeen = new Set()
-        return map(data, function(v) {
-
-            //pkv, 輸入數據之主鍵只讀自有屬性(已於checkData檢核)
-            let pkv = normPk(ownPk(v))
-
-            //inserted
-            let inserted = setIns.has(pkv) && !setSeen.has(pkv)
-            setSeen.add(pkv)
-
-            return {
-                n: 1,
-                nInserted: inserted ? 1 : 0,
-                ok: 1,
-            }
-        })
-    }
-
     /**
      * 創建資料表
      * 註: pk未給時採建構時之opt.pk。因insert與save倚賴主鍵之唯一約束達成原子性，
      * 若給予與opt.pk不同之欄位，將建出其餘函數無法正確操作之資料表，故一般應留空或給予相同值。
      * 表名、主鍵名與數據物件之鍵於送出任何語句之前先檢核：鍵與pk須為識別字，表名須為一般名稱、schema.table或完整雙引號名稱，
-     * 不合者以Error('invalid createTable: ...')整批reject(訊息不回顯值；數據物件本身不是有效物件者例外，既有訊息為obj[<該值>] is not an effective object)；表名與欄名一律加雙引號，故區分大小寫
+     * 不合者以Error('invalid createTable: ...')整批reject(訊息一律為固定詞彙、不回顯值；數據物件本身不是有效物件者為invalid createTable: sample is not an effective object，無效Date為invalid createTable: invalid date value at [<欄位索引>])；表名與欄名一律加雙引號，故區分大小寫
      * (如{userName:1}建出欄userName，與insert、save、select所用之引用一致，不折為小寫)。DDL以extended協定送出，不可堆疊第二語句。
      * cl、pk引數或數據物件讀取即拋錯(已撤銷之Proxy等，含數據物件之成員為拋錯之存取器、陣列之[0]為拋錯之存取器)者：發1次error事件(data為null)後reject Error('invalid cl|pk|sample: must be a readable value')(不轉出拋出者之文字)，不連線。
+     *
+     * 欄位型別依樣本值之JS型別推定：整數在int32內為INTEGER，逾int32而在int64內(開區間，不含±2^63)為BIGINT，逾int64(含±2^63)、±Infinity、NaN與非整數為DOUBLE PRECISION；
+     * 真Date(含子類別、帶自有屬性、null原型、跨realm者，不呼叫其任何方法)為TIMESTAMPTZ，無效Date於送出任何語句之前以Error('invalid createTable: invalid date value at [<欄位索引>]')拒絕；
+     * 字串形如YYYY-MM-DDTHH:mm:ss(可有小數秒與尾綴Z)且為實際存在之時刻者為TIMESTAMPTZ，其餘字串(含帶+08:00偏移、僅日期、不存在之日期時間如2026-02-30T10:00:00Z)為TEXT；
+     * 布林為BOOLEAN，null為TEXT，物件、陣列與其餘為JSONB。數字字串屬字串而為TEXT。
+     * BIGINT欄經驅動(pg)讀回為字串(JS數值無法安全表示64位元整數)，如寫入3000000000讀回'3000000000'，呼叫端須自行轉換。
+     * DDL已成功後關閉連線失敗者不reject(資料表已建立，呼叫端據reject會誤判為未建立)，仍resolve {ok:1}，失敗改走診斷輸出(標籤client end failed)；DDL失敗者照舊reject。
      *
      * @memberOf WOrmPostgresql
      * @param {String} cl 輸入資料表名字串
@@ -816,7 +852,7 @@ function WOrmPostgresql(opt = {}) {
                 if (isUnreadableData(obj)) {
                     throw mkReadErr('sample')
                 }
-                throw ownErr(`obj[${textOfValue(obj)}] is not an effective object`)
+                throw ownErr(MSG_BAD_SAMPLE)
             }
 
             //sql
@@ -878,7 +914,8 @@ function WOrmPostgresql(opt = {}) {
             res = err
         }
         finally {
-            await pgEnd(client)
+            //DDL已成功者(isErr為false)關閉連線之失敗不reject(R23, pgClose)
+            await pgClose(client, 'createTable', !isErr)
             client = null
         }
         // console.log('res', res)
@@ -920,7 +957,7 @@ function WOrmPostgresql(opt = {}) {
      *    需明確表達時可用可攜寫法: 排除NULL為{$and:[{f:{$ne:null}},{f:{$ne:x}}]}，含NULL為{$or:[{f:null},{f:{$ne:x}}]}。
      * 5. 字串值一律為字面值(綁定參數)，首尾皆$之字串亦然，於所有比較運算子(等值、$eq、$ne、$gt $gte $lt $lte、$in、$nin)皆不具欄引用義，與表名無關。
      * order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同文法(僅識別字，不接受JSON取值鍵->、->>與::轉型鍵)。
-     * 詳見README〈條件(find)白名單〉與CLAUDE_rulebook.md〈條件(find)之支援範圍〉。
+     * 詳見README〈條件(find)白名單〉與sgud/rule/rulebook.md〈條件(find)之支援範圍〉。
      *
      * @memberOf WOrmPostgresql
      * @param {Object} [find={}] 輸入查詢條件物件(系列白名單，規則同delAll之第1-3點)，未給、undefined或{}回傳全部數據，非條件物件或白名單外運算子整批reject
@@ -1006,7 +1043,7 @@ function WOrmPostgresql(opt = {}) {
             //check
             if (!isarr(res)) {
                 isErr = true
-                res = `can not select by find[${JSON.stringify(find)}]`
+                res = MSG_BAD_FIND //固定詞彙, 不回顯條件(R22)
             }
 
             //cache
@@ -1120,7 +1157,7 @@ function WOrmPostgresql(opt = {}) {
 
             //check
             if (!isarr(rows)) {
-                throw new Error(`can not select by pk[${pk}]`)
+                throw new Error(MSG_BAD_PK) //固定詞彙, 不回顯主鍵值(R22)
             }
 
             //cache
@@ -1188,6 +1225,18 @@ function WOrmPostgresql(opt = {}) {
      * 而非僅知[有幾筆]。各元素之n恆為1、ok恆為1，因insert之任何錯誤皆屬整批性錯誤而reject，
      * 故逐筆元素不出現ok:0與err；同批含重複主鍵者以首次出現者之nInserted為1，其餘為0。
      * 兩種取值下之不變式為陣列長度等於輸入筆數，且nInserted為1者之筆數等於聚合模式之nInserted。
+     * 逐筆結果以資料庫之判定為準，不於JS端比對或模擬其型別轉換(寫法不同而指到同一列者，如TIMESTAMPTZ之不同時區寫法、INTEGER之'01'與1、UUID之大小寫，只有首筆為已插入；
+     * 主鍵欄之型別修飾致儲存值與輸入不同者，如NUMERIC(p,s)、TIMESTAMPTZ(p)、extra_float_digits=0之DOUBLE PRECISION，以及改寫主鍵之BEFORE觸發器，亦同)：
+     * 各批之語句與returnList為false者逐字相同(不附RETURNING)，該批之實際插入筆數等於該批筆數(全部插入)或為0(全部未插入)時由筆數判定，不多送任何語句；
+     * 任一批為部分插入、部分略過時，單看筆數無從知道是哪幾筆：立即ROLLBACK整個交易(其後之批不再送出)，開新交易，依輸入序對每筆輸入各送一個單列INSERT ... ON CONFLICT DO NOTHING，
+     * 以各句之rowCount(1為插入、0為略過)為該筆結果，全部成功才COMMIT，結果與筆數皆取自實際提交之那個交易。故行為上須知：
+     * (1)含混合批之呼叫其語句數為(混合批之前各批數)+1批+輸入筆數，與輸入筆數同階，輸入量大且常見混合者之代價高於一句多列(全部插入或全部未插入者語句數不變)；
+     * (2)第一次交易中之BEFORE ROW觸發器、序列(nextval)之耗用已發生而不隨ROLLBACK復原(列級觸發器於ROLLBACK之前已執行過，其對外之副作用須自行冪等)，語句級觸發器之觸發次數隨語句數而變(混合時每筆一次)；
+     * (3)重做於獨立之新交易，與第一次交易之間他連線可能已改變資料，故最終結果對應實際提交之交易，不保證等於第一次交易之筆數。
+     * 任何失敗(驅動拋錯、驅動回傳之筆數不可用)皆發生於COMMIT之前，ROLLBACK後整批reject(筆數不可用者為Error('invalid insert: can not match the inserted rows to the input')，不回顯輸入)，不留下寫入；
+     * COMMIT成功之後逐筆結果已算定，不再有會拋錯之運算或語句；其後連線關閉失敗不reject(見下)。單列有值鍵數逾65535者於送出前拒絕(invalid insert: too many columns)。returnList為false者語句、結果與效能不變。
+     * 提交成功後關閉連線失敗者不reject：資料庫已提交，呼叫端據reject會誤判為未寫入，故改走診斷輸出(標籤client end failed，摘要只含操作別與錯誤類別與SQLSTATE，細節經遮罩)，
+     * 呼叫端仍得本次之結果並收到change事件；提交前之失敗仍reject。COMMIT之確認訊息於傳輸中遺失(伺服端已提交而客戶端未收到)為無從消除之固有限制，其現象為COMMIT那一句reject。
      *
      * @memberOf WOrmPostgresql
      * @param {Object|Array} data 輸入數據物件或陣列
@@ -1286,12 +1335,13 @@ function WOrmPostgresql(opt = {}) {
             //由PostgreSQL於單一語句內原子完成[檢查主鍵未存在]與[寫入], 併發時同一主鍵僅有一次成功,
             //同批含重複主鍵時亦僅首筆成功, 故不須逐筆插入即可取得實際插入筆數
             //筆數過多而超出綁定參數上限者由insertBatches分批送出, 主鍵認定與genConflict一致
-            //returnList為true時另附RETURNING, 以實際插入之主鍵映回輸入序而得逐筆結果
-            let { nIns, rows } = await insertBatches(client, data, true, returnList)
+            //returnList為true時逐筆結果由資料庫逐筆判定(各批以筆數判定, 部分插入者ROLLBACK後逐筆重做, 見insertBatches), 於COMMIT之前算定,
+            //COMMIT成功之後此處僅取用已算定之結果, 不再有會拋錯之運算或語句(連線關閉見finally)
+            let { nIns, list } = await insertBatches(client, data, true, returnList)
 
             //res
             if (returnList) {
-                res = genInsertList(data, rows)
+                res = list
             }
             else {
                 res = {
@@ -1307,7 +1357,8 @@ function WOrmPostgresql(opt = {}) {
             res = err
         }
         finally {
-            await pgEnd(client)
+            //COMMIT已成功者(isErr為false)關閉連線之失敗不reject(R23, pgClose)
+            await pgClose(client, 'insert', !isErr)
             client = null
         }
 
@@ -1344,6 +1395,7 @@ function WOrmPostgresql(opt = {}) {
      * 且主鍵檢查於任何寫入之前一次完成，故整批reject時同批之有效筆數亦不會被寫入。
      * 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名含孤立代理字元者，同樣於連線之前整批reject(訊息格式同insert)。
      * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
+     * COMMIT成功後關閉連線失敗者不reject(資料庫已提交)，仍resolve本次之結果並發change事件，失敗改走診斷輸出(標籤client end failed)；提交前之失敗仍reject。
      *
      * @memberOf WOrmPostgresql
      * @param {Object|Array} data 輸入數據物件或陣列
@@ -1438,7 +1490,8 @@ function WOrmPostgresql(opt = {}) {
             res = err
         }
         finally {
-            await pgEnd(client)
+            //COMMIT已成功者(isErr為false)關閉連線之失敗不reject(R23, pgClose)
+            await pgClose(client, 'insertBulk', !isErr)
             client = null
         }
 
@@ -1481,6 +1534,7 @@ function WOrmPostgresql(opt = {}) {
      * 該筆回ok:0(n為1、nInserted與nModified為0，沿用save逐筆失敗之既有形狀)與err(invalid id|data: <原因> at [data[<k>]...]，固定詞彙、不回顯值)且不送查詢，
      * 同批其他筆照常，每筆失敗發1次error事件。
      * data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋錯之存取器、資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.autoInsert: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
+     * 各筆語句皆已定案且整批未失敗後關閉連線失敗者不reject(逐筆結果已確定，其中成功者已寫入)，仍resolve逐筆結果並發change事件，失敗改走診斷輸出(標籤client end failed)。
      *
      * @memberOf WOrmPostgresql
      * @param {Object|Array} data 輸入數據物件或陣列
@@ -1898,7 +1952,8 @@ function WOrmPostgresql(opt = {}) {
         }
         finally {
             if (client !== null) {
-                await pgEnd(client)
+                //各筆之語句已定案(逐筆結果res已算定, 整批未失敗)者關閉連線之失敗不reject(R23, pgClose)
+                await pgClose(client, 'save', !isErr)
             }
             client = null
         }
@@ -1933,6 +1988,7 @@ function WOrmPostgresql(opt = {}) {
      * 未帶有效主鍵值(含主鍵字串含孤立代理字元或NUL)者為該筆之輸入問題，回ok:0與err(invalid id: <原因> at [data[<k>].<主鍵名>]，固定詞彙、不回顯值)且不送查詢，不中斷其餘筆數，
      * 以此與[主鍵未命中]之ok:1區辨。
      * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不送任何查詢。
+     * 各筆語句皆已定案且整批未失敗後關閉連線失敗者不reject(逐筆結果已確定，其中成功者已刪除)，仍resolve逐筆結果並發change事件，失敗改走診斷輸出(標籤client end failed)。
      *
      * @memberOf WOrmPostgresql
      * @param {Object|Array} data 輸入數據物件或陣列
@@ -2077,7 +2133,8 @@ function WOrmPostgresql(opt = {}) {
         }
         finally {
             if (client !== null) {
-                await pgEnd(client)
+                //各筆之語句已定案(逐筆結果res已算定, 整批未失敗)者關閉連線之失敗不reject(R23, pgClose)
+                await pgClose(client, 'del', !isErr)
             }
             client = null
         }
@@ -2127,6 +2184,7 @@ function WOrmPostgresql(opt = {}) {
      *
      * n與nDeleted皆為實際刪除筆數，不取全表筆數。條件無命中時回{n:0,nDeleted:0,ok:1}，不視為錯誤。
      * 檢核錯誤以Error物件reject；資料庫錯誤以錯誤訊息字串reject(既有行為)。
+     * 刪除語句已成功後關閉連線失敗者不reject(資料已刪除)，仍resolve {n,nDeleted,ok}並發change事件，失敗改走診斷輸出(標籤client end failed)；語句失敗者照舊reject。
      *
      * @memberOf WOrmPostgresql
      * @param {Object} [find={}] 輸入刪除條件物件，不給予find則代表刪除全部數據
@@ -2228,7 +2286,8 @@ function WOrmPostgresql(opt = {}) {
             res = err
         }
         finally {
-            await pgEnd(client)
+            //單一非交易語句已成功者(isErr為false)關閉連線之失敗不reject(R23, pgClose)
+            await pgClose(client, 'delAll', !isErr)
             client = null
         }
 

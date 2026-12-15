@@ -3,7 +3,7 @@
 本檔為套件設計與開發階段之規則帳本,為要求程式碼須長成什麼樣,或由規格產出之測試(項目/說明/流程)有哪些,包含軸、單一擁有者、已知限制、破壞性變更紀錄,以及對應是哪些測試檔案或指令等,由agent自行編列、擴充與維護.
 
 - 規格來源:`<主控>\dspec\w-orm系列條件語法支援盤點.md` §一.2(系列最低要求①②③)與〈一之一〉〈一之三〉(系列條件白名單,第 33 項);審計 run01 `<主控>\dnow\20261016211321\agent-out\run01-審計回應.md`(下稱「審計」);主控複審 `review\run01-複審.md`(Q1–Q10 裁示);第 33 項全系列審計與方案 `<主控>\dnow\20261017093849\agent-out\run01-審計與方案.md`(下稱「方案」)與其複審 `review\run01-複審.md`(D1–D13 裁示);接線任務 `<主控>\dnow\20261019163524\task.md`(批 1);第 66 項批 1e(字串良構):任務 `<主控>\dnow\20261020172106\task.md`,審計 `…\agent-out\run01-系列審計回應.md`,wsemi 批 0 報告 `…\agent-out\wsemi-run01-修正報告.md`,本批報告 `…\agent-out\批1-postgresql-修正報告.md`(R17). 第 58、76 項(knex 取代 mongo-sql、欄名解析 fail-closed):任務 `<主控>\dnow\20261020084203\task.md`,run01 審計與方案 `…\agent-out\run01-審計與方案.md`,主控複審 `…\review\run01-複審.md`(R1–R13 裁示,本帳本 R12–R16 為其落地).
-- 全部測試:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`;各 api- 檔自建 docker 容器,容器名與對外埠固定登錄於 `test/tools/pgContainer.mjs` 之 `PORTS` 表(8451–8459,綁 127.0.0.1,見 R15),測畢以 `docker rm -f -v` 銷毀,需 docker daemon).單檔:`npx mocha test/<檔> --timeout 180000`.純函數測試(`unit-*`)不需 docker.
+- 全部測試:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`;各 api- 檔自建 docker 容器,容器名與對外埠固定登錄於 `test/tools/pgContainer.mjs` 之 `PORTS` 表(8451–8460,綁 127.0.0.1,見 R15),測畢以 `docker rm -f -v` 銷毀,需 docker daemon).單檔:`npx mocha test/<檔> --timeout 180000`.純函數測試(`unit-*`)不需 docker.
 - 規格句編號(測試以此標註):
   - S1 同一 find 於 select 命中之數據,即 delAll 刪除之數據.
   - S2 不支援之運算子與無法轉譯之值必須 reject(整批性錯誤),不得靜默忽略、改變語意或擴大刪除範圍.
@@ -20,7 +20,7 @@
   - W5 `save`(autoInsert:true)之 `ON CONFLICT … DO UPDATE SET` 僅含「在 INSERT 欄單中(值非 `undefined`)且非主鍵」之欄,欄名與 INSERT 同法引用;值為 `undefined` 之鍵不更動既有欄、不被引用(與 autoInsert:false 之 UPDATE 一致);無可更新欄時 `DO NOTHING`.
   - W6 `opt.pk` 於建構時須為識別字(不合者建構拋 `Error`,訊息 `invalid opt.pk`,不回顯值);`ON CONFLICT (…)`、`RETURNING …` 之主鍵名一律引用.
   - W7 INSERT 資料鍵(值非 `undefined` 者)含 NUL 或孤立代理字元 → `Error('invalid data key: …')`(不回顯該鍵、不送出該語句):insert/insertBulk 整批 reject(交易回滾,無寫入),save(autoInsert:true)該筆 `ok:0`.(第 66 項起:孤立代理鍵〔不論值是否 `undefined`〕先由 wsemi `chkOrmData` 於連線前拒收,訊息為 `invalid data: string contains lone surrogate at [data[k].<invalid key>]`;本條之 `invalid data key` 實際只對 NUL 鍵生效,對孤立代理鍵為縱深防禦,`unit-wellformed`、`unit-cvwrite` 直測.)
-  - W8 主鍵只讀**自有可列舉**屬性:insert、insertBulk、save、del 對資料之主鍵(`checkData`、`save`、`del`、`genInsertList`)皆不讀繼承值;缺自有主鍵者依各函數既有「缺主鍵」語意處置(insert/insertBulk/save 整批 reject `invalid id: primary key is missing at [data[i].<pk>]`;del 該筆 `ok:0`,`err` 同詞彙;第 66 項起訊息不回顯值,見 R17),繼承值不得作用於任何列.
+  - W8 主鍵只讀**自有可列舉**屬性:insert、insertBulk、save、del 對資料之主鍵(`checkData`、`save`、`del`)皆不讀繼承值;缺自有主鍵者依各函數既有「缺主鍵」語意處置(insert/insertBulk/save 整批 reject `invalid id: primary key is missing at [data[i].<pk>]`;del 該筆 `ok:0`,`err` 同詞彙;第 66 項起訊息不回顯值,見 R17),繼承值不得作用於任何列.
   - S9 find 只支援系列白名單(dspec〈一之三〉):頂層 `undefined`/`{}` 為全部;欄位等值 `{欄:純量|null}`;欄位運算子 `$eq $ne $gt $gte $lt $lte`(純量)、`$in $nin`(純量陣列);文件層 `$and $or`;其餘一律整批 reject(S2 之具體化).形狀檢核之唯一擁有者是 wsemi 的 `cvOrmFind`(R11),本套件不重寫形狀規則.
   - S10 檢查之值即使用之值:`cvFind` 之後一律只用檢核後之全新 null 原型複本與由其導出之 IR(含快取鍵、建句),不再讀呼叫端原物件.
   - S11 壞 find 於送出任何 SQL 之前 reject:不建立 `pg.Client`、不連線、不查詢(select、delAll 皆然).
@@ -53,7 +53,7 @@
   - S38 〔A1〕選項容器本身不可讀(`opt`／`option` 為已撤銷之 Proxy、`get` 陷阱對所有鍵拋錯等):訊息用容器名 `invalid opt: …`(建構,同步 throw)、`invalid option: …`(insert/save,原通道:error 事件恰一次、`data` 為 `null` 後 reject);容器可讀而只對該鍵之 `get` 陷阱拋錯或成員為存取器者為 `invalid opt.<鍵>`、`invalid option.<鍵>`(S35).`opt`／`option` 為 `ownKeys` 拋錯之 Proxy 或 `Symbol.toStringTag` 拋錯之物件者可讀(本套件不列舉、不讀標籤),照既有(R19).
   - S39 〔A3 之範圍〕複製處(`cloneInput`,4 個寫入入口之單一擁有者;含 `checkData` 與 `save` 逐筆檢核所作之第 2 份檢核複本:第 1 份複製成功而第 2 份於較深之呼叫堆疊再複製時,過深巢狀〔約 4630 層之窄窗,受 JIT 影響〕或原型上有狀態之 `constructor` 存取器仍可能拋錯)之 catch 不分辨拋出原因:巢狀不可讀值、原型為 `null` 之 Date、過深之巢狀皆為 `invalid data: must be a readable value`;**只到複製處為止**:複製之後讀取複本所拋者(原型上之存取器、繼承之存取器等)屬既有之外來錯誤診斷出口,不擴大——本套件只讀自有可列舉屬性,原型上之 `id` 視為缺主鍵(`invalid id: primary key is missing`)(R19,記入已知限制).
   - S40 〔A4〕入口階段(選項與資料之讀取、判定與複製)拒絕之 error 事件 `data` 為 `null`;其後之整批拒絕(`invalid id`、`invalid data: <原因> at …`)與逐筆失敗之 `data` **不變**(複本);createTable 讀取可讀而型別不符之樣本(如 `5`)之 error 事件 `data` 為呼叫端給的值(可讀,既有)(R19).
-  - S41 〔A2 之 createTable〕樣本之成員為拋錯之存取器、陣列 `obj[0]` 為拋錯之存取器、`Object.entries` 讀成員拋錯:`invalid sample: must be a readable value`(`mkReadErr`,error 事件 `data` 為 `null`);本函數讀取呼叫端樣本之非本套件錯誤一律如此轉換,不再經 `diag.err` 轉出.可讀而型別不符之樣本(Symbol、原型為 `null` 之物件、`toString` 拋錯之類別實例)之字串化以 `textOfValue`(`String(v)` 失敗退內部標籤)組成 `obj[…] is not an effective object`,不誤判為不可讀(R19).
+  - S41 〔A2 之 createTable〕樣本之成員為拋錯之存取器、陣列 `obj[0]` 為拋錯之存取器、`Object.entries` 讀成員拋錯:`invalid sample: must be a readable value`(`mkReadErr`,error 事件 `data` 為 `null`);本函數讀取呼叫端樣本之非本套件錯誤一律如此轉換,不再經 `diag.err` 轉出.可讀而型別不符之樣本(Symbol、原型為 `null` 之物件、`toString` 拋錯之類別實例)以固定詞彙 `invalid createTable: sample is not an effective object` 拒絕(R22;不字串化樣本、不回顯,`textOfValue` 已刪),不誤判為不可讀(R19).
   - S43 〔A2 之 order〕`order` 讀取拋錯(陷阱拋錯之 Proxy,含只對 symbol 鍵拋錯者〔chkReadable 之 `ownKeys` 探針只讀字串鍵描述子〕、`getPrototypeOf` 陷阱只於第 1 次讀取拋錯而判斷與探針已不再拋者〔第 789 項起此形態改為 `invalid order: order must be a plain object at [order]`:判斷函數改 wsemi `isPlainObj`,吞下該次拋錯;R19 已知限制 6〕):`cvOrder` 之 catch 對「非本模組之錯誤」一律轉 `invalid order: must be a readable value`(原 `readOwn` 之 `fail(… ${err.message})` 與末行之 `${msgOf(err)}` 內嵌拋出者之文字,已移除;`readOwn` 不再包 try),可讀而型別或內容不符者(`ours`)照既有(R19).
   - S42 〔A5、A6〕`selectByPk` 之不可讀 pk(已撤銷之 Proxy、`Symbol.toStringTag` 拋錯、`get` 陷阱全拋錯)reject `invalid pk: must be a readable value`(error 事件恰一次,`data` 為 `null`),可讀而非有效者(`ownKeys` 拋錯之 Proxy、包裝物件、`null`、`{}`、Symbol、`undefined`)回 `null` 無事件;主鍵給了而無效(型別化後端依共同規則一第 6 點):number〔非 NaN〕、boolean、真 Date 為有效並原樣交驅動,其餘(含批次索引 1 者,`at [data[1].<主鍵名>]`)拒絕、不補值、不拆包裝物件,訊息 `unsupported primary key value`(第 557 項對齊輪已合,以 `unit-readable-align` 釘住)(R19).
 
@@ -115,7 +115,7 @@
 
 - 規則:select、selectByPk、delAll、del、insert/insertBulk(`insertBatches`,**含其 `BEGIN/COMMIT/ROLLBACK`,第 162 項起**)、save(預讀、UPSERT、UPDATE)、`createTable` 之 DDL,即**所有** `pgRun(client, …)` 之查詢引數一律經 `pgq(text, values)`:設定物件為 **null 原型**(pg 以一般物件讀 `name/rowMode/types/binary/…`,會繼承被汙染之 `Object.prototype`;實測 `Object.prototype.rowMode='array'` 令 select 回陣列列)且 `queryMode:'extended'`(無綁定參數時 pg 預設走 simple protocol,可堆疊多語句;extended 協定由伺服器拒絕多語句,`cannot insert multiple commands into a prepared statement`).交易控制語句 `BEGIN/COMMIT/ROLLBACK` 原為常數字串、刻意不經 `pgq`,**第 162 項改為 `pgq('BEGIN', [])` 等**(原因:字串形式由 pg 內部包成一般物件 `{ text }`,繼承被汙染之 `Object.prototype.name`,實測〔真後端,HEAD 版 src〕`Object.prototype.name='stmt'` 時 BEGIN 被當具名語句,COMMIT 被驅動以 `Prepared statements must be unique - 'stmt' was used for a different statement` 拒絕,insert/insertBulk reject 且無資料寫入;名稱 > 63 字元時另有三行警告經 `console.error` 印到 stderr 並帶出該名稱);`createTable` 之 DDL 自 run03 起亦經 `pgq`(R9;原為無綁定參數之 simple protocol,實測可堆疊建出第二張表).
 - 動機(沿革):舊 SQL 產生器對純量值讀 `value[0]`、`value[NaN]`、`value.substring`,純量之原型鏈被塞入**函數**(需程式碼執行權)時可產出無綁定參數且帶第二語句之 SQL;`pgq` 令第二語句不可執行.現改 knex 只建 SQL 並經 `verifySql` 驗證(R12),本條之 `pgq` 仍為縱深防禦(表名等建構設定被置入片段之情形亦不致堆疊執行),不退場.
-- 盤點:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs` → 13 處,其中 1 處為接縫定義 `async function pgRun(client, q)`,其餘 **12 處皆 `pgq(`**(`insertBatches` 之 BEGIN/INSERT/COMMIT/ROLLBACK 4、`createTable` 1、select 1、selectByPk 1、save 之預讀/UPSERT/UPDATE 3、del 1、delAll 1).判準:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs | rg -v "pgq\(|async function pgRun"` 之結果須為空;`client.query(` 程式碼僅 1 處(`pgRun`,R18 單一接縫).
+- 盤點:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs` → 16 處,其中 1 處為接縫定義 `async function pgRun(client, q)`,其餘 **15 處皆 `pgq(`**(`insertBatches` 7:BEGIN、首批 INSERT、重做之 ROLLBACK、第二個 BEGIN、重做之逐筆 INSERT、COMMIT、`catch` 之 ROLLBACK;`createTable` 1、select 1、selectByPk 1、save 之預讀/UPSERT/UPDATE 3、del 1、delAll 1).判準:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs | rg -v "pgq\(|async function pgRun"` 之結果須為空;`client.query(` 程式碼僅 1 處(`pgRun`,R18 單一接縫).
 - 測試:`api-write-safety`〈statements use a null-prototype extended-protocol query config〉(堆疊語句被拒、`rowMode`/`name` 汙染無影響;第 162 項新增 4 案:`name` 短、`name` > 63 字元〔斷言無 stderr 警告〕、`rowMode`、`queryMode` 汙染下 insert/insertBulk 之 BEGIN/COMMIT/ROLLBACK 成功與失敗路徑皆不受影響,失敗路徑斷言整批回滾;後兩案為對照組,HEAD 亦綠)與〈more input shapes found by review round 3〉(stub `pg.Client.prototype.query`,斷言 9 個站點〔含 `createTable`〕之設定物件皆 null 原型且 `queryMode==='extended'`,**無任何字串形式之語句**〔BEGIN/COMMIT 亦為設定物件,各 2 筆〕;變異「某站點退回 `client.query(text, values)`」會紅);`unit-clienterr` C4(假驅動:`pgRun(client,` 呼叫之第二引數恆 `pgq(`、成功與失敗路徑送給驅動之 BEGIN/COMMIT/ROLLBACK 皆 null 原型且 `queryMode==='extended'`).變異 MT1–MT4(BEGIN/COMMIT/ROLLBACK 各自退回字串、BEGIN 改一般物件)皆被殺死.
 
 ## R6 SQL 產生站點全集(第 58 項後;盤點:`rg -n "buildSelect\(|buildDelete\(|lowerFindEq\(" src/WOrmPostgresql.mjs`;`rg -n "mongo" src package.json toolg` 須為空)
@@ -136,7 +136,7 @@
 ## R7 寫入路徑之值(Q6;T1、T2)
 
 - 規則:(T1)insert、insertBulk、save(autoInsert)之 INSERT 改為手寫參數化 SQL(`src/cvWrite.mjs` 之 `genInsert`,輸出格式(沿用 mongo-sql 版之格式):`insert into "表" ("k1", "k2") values ($1, $2), ($3, DEFAULT)`,null 為字面 `null`,undefined 為 `DEFAULT`),所有值以綁定參數送出,物件值由 pg 序列化(`JSON.stringify` 或其 `toPostgres`),**不呼叫 `JSON.stringify`、`toJSON`、getter**;不經任何 SQL 產生器之值輔助(舊 mongo-sql 版之 `values` 輔助以 `'type' in value`(對含自有或繼承 `type` 屬性之物件、Date、陣列、Buffer 皆成立)判定為子查詢,該行為已不可達);欄名以雙引號引用並將內含雙引號加倍(原逐字拼接,含雙引號之鍵會破壞語句).(T2)`save(…,{autoInsert:false})` 之 UPDATE 改為手寫參數化 SQL `UPDATE <表> SET "k"=$n,… WHERE <主鍵>=$m`,所有值以綁定參數送出;欄名鍵須為識別字(`cvColumns`,同 R1 欄名文法之識別字部分),否則於任何寫入之前整批 reject(`invalid data[k]: …`);無可更新欄位時該筆 `ok:0`(`no column to update`).(註:mongo-sql 已於第 58 項移除,本節提及 mongo-sql 者為沿革.)
-- **`insert(…, {returnList:true})` 之輸入主鍵比對(外審 sol F06,第 3 次執行)**:`genInsertList` 以 `RETURNING 主鍵` 回傳值對映輸入序;輸入為字串而欄位為 INTEGER/FLOAT 或 BOOLEAN 時 PG 轉換後寫入,回傳為 number/boolean,輸入側須同樣轉換(`normPk`:回傳型別為 number 時字串輸入以 `Number()`,為 boolean 時依 PG 布林字面〔`pgBools`〕),否則逐筆 `nInserted` 全報 0 而實際已寫入(HEAD 同,非本次回歸);文字欄位(回傳為字串)維持原值不轉換;BIGINT/NUMERIC 回傳為字串,不在本修正範圍(輸入須與回傳字串同形)。測試:`api-postgresql` returnList 之 INTEGER/BOOLEAN 主鍵字串輸入案.
+- **`insert(…, {returnList:true})` 之逐筆結果**:改由資料庫判定(pg1205,2026-12-15),見 R20;原 `genInsertList`、`normPk`、`pgBools`(於 JS 端模擬主鍵型別轉換)已刪除.
 - DDL(`createTable`)、`ON CONFLICT`、`RETURNING` 之識別字內插(原 T3)已於 run03 納入規則,見 R9;INSERT 資料鍵含 NUL/孤立代理字元之檢核(W7)亦在 `genInsert`(R9).
 - 測試:`unit-cvwrite`(`genInsert` 固定期望字串、`quoteTable` 手寫對照表、原型汙染、欄名引用)、`api-write-safety`(W1、W2、W3).
 
@@ -146,7 +146,7 @@
   - `createTable`:`genSqlForCreateTable` 於任何語句送出之前檢核——表名經 `cvTable`(未含 `"` 者以 `.` 分段後每段須為 PG 未引號識別字形 `^[\p{L}_][\p{L}\p{M}\p{N}_$]*$` 且 ≤63 bytes,擋空白/連字號/分號/關鍵字〔如 `IF NOT EXISTS t`、`TEMP t`、`t (a int)`〕等 DDL 片段;含 `"` 者須為完整雙引號名稱;兩者之 `quoteTable` 結果須全由雙引號識別字以 `.` 相接而成,否則 reject;擋 `"` 破壞引號、`->1; …`/`::型別` 等會被原樣輸出之尾巴)、欄名鍵與 pk 為識別字(`isColumnName`,同 find 欄名文法,含 63 bytes 與系統欄名拒收;`Infinity` 自第 58 項起為合法欄名)、樣本物件須至少有一個自有可列舉鍵(`iseobj` 以 for..in 判定而含繼承鍵,原可建出零欄表);不合者 `Error('invalid createTable: …')`,整批 reject、發 1 次 `error` 事件、訊息不回顯值.欄名以 `quoteKey` 引用(與 `genInsert` 同函數),型別為固定常數集合(`getValueType`),不含呼叫端字串;DDL 經 `pgq`.
   - **大小寫折疊之相容影響**:`createTable` 原以未引號識別字建欄,PG 折為小寫(`{userName:1}` 得欄 `username`),而 insert/save/find/order 皆以雙引號引用欄名(`"userName"`,不折疊),故含大寫之鍵在 HEAD 即「建得出欄卻寫不進、查不到」;今 `createTable` 同樣引用,欄名與其餘路徑逐字一致(`{userName:1}` 得欄 `userName`).唯一受影響之用法:建表時用含大寫之範例物件、其後 insert/save/find 卻全用小寫鍵(原可運作,今小寫鍵對不上 `userName` 而由 PG 回報欄不存在);補救為範例物件改用小寫鍵.全小寫之鍵與既有 129 案不受影響.
   - `ON CONFLICT`:由 `genConflict(pk, row)` 產生——`ON CONFLICT ("pk") DO UPDATE SET "k" = EXCLUDED."k", …`,更新欄 = `row` 之自有可列舉鍵中「值非 `undefined` 且非 pk」者(與 `genInsert` 之欄單同一函數 `colsOf`,故 `EXCLUDED."k"` 必指 INSERT 欄單內之欄,不會把未列於欄單之欄清成預設值);無可更新欄 → `DO NOTHING`;資料鍵經 `colsOf` 檢核 NUL/孤立代理字元(W7);`colsOf` 與 `genInsert` 取值皆為「自有**可列舉**屬性」(`Object.keys` / `propertyIsEnumerable`,外審 Argon F-4:取值原用 `hasOwnProperty` 會讀到自有不可列舉屬性).`insert` 之 `ON CONFLICT ("pk") DO NOTHING`(`insertBulk` 不帶 `ON CONFLICT` 與 `RETURNING`)亦同函數.
-  - `RETURNING`:`RETURNING "pk"`(`quoteKey`);回傳列之欄名即 pk 原字串,`genInsertList` 以 `row[pk]` 讀取不變.
+  - `RETURNING`:`insertBatches`(`insert`、`insertBulk`)不帶 `RETURNING`(pg1205b 起 `insert(…, {returnList:true})` 以逐筆 `rowCount` 判定,見 R20,原 `RETURNING "pk"::text` 已移除);僅 `save` 之 UPSERT 帶 `RETURNING (xmax = 0)`(固定片段,不含呼叫端名稱).
   - `opt.pk`:建構時 `isColumnName` 檢核,不合即 `throw new Error('invalid opt.pk: …')`(非字串/空字串仍採預設 `'time'`,既有).pk 為識別字故 `get(v, pk)` 不致被 lodash 解讀為路徑.
   - INSERT 資料鍵含 NUL/孤立代理字元:`colsOf` 拋 `Error('invalid data key: contains NUL or an unpaired surrogate')`(原:NUL 在 extended 協定 Parse 被 C 字串截斷,得協定層錯誤 `insufficient data left in message`;孤立代理字元經 UTF-8 變 U+FFFD 而寫入他欄).值為 `undefined` 之鍵不被寫入故不檢.
 - 不在本規則範圍:`opt.cl`(建構設定之表名)仍視為可信,不另檢核(`cvTable` 只用於 `createTable` 之呼叫端表名);`opt.cl` 含 `"` 者由 `quoteTable` 原樣使用(視為呼叫端自負之 SQL 片段,不經 `verifySql` 之詞彙驗證).完整雙引號表名(如 `'"Po_Q"'`)作為 `opt.cl` 時,**自第 58 項起 select/selectByPk/save/del/delAll 皆可用**(C7;舊版因 mongo-sql 輸出 `""Po_Q""."time"` 而僅 insert 可用);`createTable` 表名不限段數(`db.schema.table` 於同庫合法):三段以上由 PG 回報(跨庫參照不支援、`improper qualified name`,以字串 reject 且訊息含該名),無注入面,維持不收窄(外審 Argon F-3,部分屬實).
@@ -156,7 +156,7 @@
 ## R10 主鍵只讀自有可列舉屬性(run03;W8)
 
 - 規則:資料物件(insert、insertBulk、save、del 之 `data` 元素)之主鍵一律經 `ownPk(v)`(`propertyIsEnumerable.call(v, pk) ? v[pk] : undefined`,`v` 為 `null`/`undefined`/非物件者回 `undefined`)讀取,不經 lodash `get`:`get` 會讀**繼承**值,資料型原型汙染(JSON 造得出,如不安全 merge 了 `{"__proto__":{"time":"k7"}}`)下缺主鍵之資料(`del([{}])`)會作用於汙染值所指之列(HEAD 實測 `del` 刪掉 `k7` 列);主鍵定義於類別原型 getter 之用法同時失效(破壞性變更,使用者/主控裁示:庫內資料皆為 JSON/一般物件,與 w-serv-orm 第 60 項 D1「只迭代自有可列舉鍵」一致).
-- 站點全集(`rg -n "ownPk\(|get\(v, pkName\)|get\(v, pk" src/WOrmPostgresql.mjs`):`checkData`(2 處:檢核與錯誤訊息)、`genInsertList`(2 處)、`save`(`pkv`)、`del`(`pkv`)均為 `ownPk`;`get(…, pkName)` 只允許出現在讀 DB 回傳列(`rows`)者(`genInsertList` 之 `rows.forEach`、`omit(_v, pkName)`).
+- 站點全集(`rg -n "ownPk\(|get\(v, pkName\)|get\(v, pk" src/WOrmPostgresql.mjs`):`ownPk(` 定義 1 + 呼叫 3 處——`rowErrOf`(`insert`、`insertBulk` 經 `checkData`、`save` 經逐筆檢核共用,檢核主鍵有效性)、`pkSnapshot`(`save`、`del` 於檢核當下取得主鍵快照,`save`、`del` 之 `pkv` 取自該快照)、`del` 之 `reasons`(逐筆主鍵檢核);`get(…, pkName)` 讀輸入主鍵者 0 處(`omit(_v, pkName)` 為 `save` 快速路徑去除主鍵欄,非讀取輸入之主鍵);pg1205b 起 `insert(returnList)` 不再讀輸入之主鍵:逐筆結果取自 `rowCount`,原 `listOfInserted` 已移除.
 - 缺自有主鍵者之處置不新增語意,沿用各函數既有「缺主鍵」:`checkData` 拋 `invalid id: primary key is missing at [data[i].<pk>]`(整批 reject,發 1 次 `error`,無寫入;第 66 項起不回顯值);`save` 同為整批 reject(T6);`del` 該筆 `ok:0`、`err` 同詞彙(取批次索引)、每筆發 1 次 `error`,其餘筆照常.`selectByPk(pk)` 之主鍵值由呼叫端直接給,不受影響.
 - **入口守衛之既有語意(外審 Argon F-2B,維持不修,無列受影響)**:`insert/insertBulk/save/del` 入口以 wsemi `iseobj`/`isearr` 判定輸入是否「空」,二者皆以 `for..in`(含繼承可列舉鍵、不含不可列舉鍵)判定:資料物件**沒有任何可列舉鍵**(例如主鍵只在類別原型 getter、或為自有不可列舉屬性,且無其他可列舉鍵)且為單筆或單元素陣列時,視同空輸入 `{}`/`[{}]`——`del`/`save` 回 `[]`、`insert`/`insertBulk` 回 `{n:0,nInserted:0,ok:1}`,不發 `error`、不送任何語句(HEAD 同;`del({})` 亦回 `[]`);兩筆以上之陣列不經此守衛,走上述缺主鍵處置(`del` 逐筆 `ok:0`、其餘整批 reject).此為 fail-closed 之既有空輸入語意,非 W8 之破口(繼承值不作用於任何列).測試:`api-write-safety`〈own non-enumerable pk and prototype-only pk〉.
 - 測試:`api-write-safety`〈own pk only〉(`Object.prototype.time` 汙染下 `del([{}])`/`save`/`insert` 不作用於汙染值所指之列;原型/類別 getter 主鍵視為缺主鍵).
@@ -283,7 +283,7 @@
   - S28 連線字串與帳密於任何診斷輸出一律以 `***` 遮罩.
   - S29 對外錯誤值不含連線憑證(D3):reject 值、`'error'` 事件之訊息引數、`save`/`del` 逐筆結果之 `err`,凡含外來值(驅動與後端之錯誤、使用端存取器或 Proxy 陷阱拋出之值)者經 `diag.err`:含憑證者為遮罩副本(同類別,`code` 等非秘密欄位保留),無憑證者為原物件;只遮憑證,不遮單獨帳號與資料值(Q3、P1).
   - S30 本套件自身以固定詞彙組成之錯誤(`invalid …`、`can not select by …`)不經遮罩(對固定字串挖空會讓缺口反推短密碼;D3).
-- **本套件之宣告**(全在 `WOrmPostgresql.mjs` 之 `getDiag(opt, cfg)`):`secrets: getDiagSecrets({ urls: [url, connectionString] })`(秘密來源為 `opt.url` 與組成之連線字串,帳密由其導出)、`codes: ['sqlstate']`、`types: ['DatabaseError']`、`safeKeys: ['mode']`;`diag(` 恰 3 站,label 為固定詞(`change handler threw`、`error handler threw`、`client error`〔第 162 項新增:`pgClient` 之 `client.on('error')`〕),safe 恆為 `{ mode, ...diag.brief(e) }`;level 不傳(預設 stdout `console.log`,三站一致,**無 stderr 站**);`opt` 原樣交 `getDiag` 讀取(`bare`、`method`、`isErr` 舊參數無).
+- **本套件之宣告**(全在 `WOrmPostgresql.mjs` 之 `getDiag(opt, cfg)`):`secrets: getDiagSecrets({ urls: [url, connectionString] })`(秘密來源為 `opt.url` 與組成之連線字串,帳密由其導出)、`codes: ['sqlstate']`、`types: ['DatabaseError']`、`safeKeys: ['mode']`;`diag(` 恰 4 站,label 為固定詞(`change handler threw`、`error handler threw`、`client error`〔第 162 項新增:`pgClient` 之 `client.on('error')`〕、`client end failed`〔pg1205b 新增:`pgClose` 於寫入已定案後關閉連線失敗,R23〕),safe 恆為 `{ mode, ...diag.brief(e) }`;level 不傳(預設 stdout `console.log`,四站一致,**無 stderr 站**);`opt` 原樣交 `getDiag` 讀取(`bare`、`method`、`isErr` 舊參數無).
 - **`errType` 之類別名(第 187 項,wsemi ≥ 1.9.33)**:`pg` 之 `DatabaseError` 實例自帶 `name = 'error'`(pg-protocol 建構子設 `this.name = name`);wsemi `getDiagBriefErr` 之 `types` 另以建構子名比對,故宣告 `types: ['DatabaseError']` 使真驅動錯誤(含遮罩副本,副本之 `name` 仍為 `error`)之 `errType` 為 `DatabaseError`;自設 `name` 但建構子名不在 `types` 者(如 `Error`、自訂類別)仍為 `Error`.測試**嚴格斷言** `DatabaseError`(不得放寬為 `['Error','DatabaseError']`):`unit-diaglog` C01b(真 `pg.DatabaseError`、同形自製類別、語料 C14 之 `make()`、自設 name 之反例)、`api-diaglog` 〈真後端之無憑證錯誤〉與〈真後端之遮罩副本〉(真 PostgreSQL 23505、22P02).
 - 規則:
   1. **單一出口**:`src` 內無任何 `console.*`、`process.stdout|stderr|emitWarning`(`unit-diaglog` 掃描,註解與字串不計);診斷輸出只經 wsemi `getDiag`;`src/getDiag.mjs` 已刪.
@@ -296,15 +296,15 @@
      | 1 | `pgClient`(`:419`) | `new pg.Client` 同步拋出(驅動解析連線字串,如 Invalid URL) | 外來:接縫 `diag.err` | `unit-diagerr` F1(8 操作) |
      | 2 | `pgConnect`(`:427`) | `client.connect()` reject(8 個操作之連線失敗;getaddrinfo 回顯密碼片段等) | 外來:接縫 | `unit-diagerr` F2;`api-diaglog` PG-R3(真驅動,8 操作) |
      | 3 | `pgRun`(`:437`) | `client.query()` reject:createTable DDL、select、selectByPk、insertBatches 之 BEGIN/INSERT/COMMIT、save 預讀/INSERT/UPDATE、del、delAll | 外來:接縫 | `unit-diagerr` F3;`api-diaglog` 真後端回顯 |
-     | 4 | `pgEnd`(`:445`) | `client.end()` reject(`finally` 內) | 外來:接縫 | `unit-diagerr` F4 |
+     | 4 | `pgEnd`(`:445`) | `client.end()` reject(`finally` 內) | 外來:接縫;**讀取類(select、selectByPk)與操作已失敗之寫入類**:照舊 reject(遮罩副本);**寫入已定案者**(createTable、insert、insertBulk、save、del、delAll,經 `pgClose`)不 reject,改走站點 22 | `unit-diagerr` F4(讀 reject、寫 resolve + 診斷);`unit-end-after-write` E1–E4 |
      | 5 | insertBatches 之 `throw err`(`:555`) | ROLLBACK 後重拋 BEGIN/INSERT/COMMIT 之錯誤(已於接縫遮罩) | 沿用接縫之值 | F3 |
      | 6 | insertBatches 之 ROLLBACK `.catch(() => {})` | ROLLBACK 自身之 reject | 吞下,無輸出(不取代原錯誤) | F3 |
      | 7 | insert、insertBulk、save、del 之複製(`cloneInput`,`:545`;站點 `:1236`、`:1374`、`:1509`、`:1959`;第 2 份檢核複本 `:275`、`:1538`) | 呼叫端物件之存取器/Proxy 陷阱拋出之值 | 轉固定詞彙 `invalid data: must be a readable value`(`ownErr`,`rejectIn`;第 557 項對齊輪起,原為外來:`diag.err`) | `unit-diagerr` F5;`unit-readable-align` A3 |
      | 8 | createTable 之驗證 catch(`:831`) | 讀樣本物件(存取器、`toString`、Proxy)拋出之值 | 轉固定詞彙 `invalid sample: must be a readable value`(`ownErr`,`inRd`;第 557 項對齊輪起,原為外來:`ours.has(err) ? err : diag.err(err)`);本套件自身之固定詞彙錯誤(`ours`)原樣 | `unit-diagerr` F6;`unit-readable-align` A2 |
-     | 9 | createTable 自身之 `obj[…] is not an effective object`、`invalid createTable: …`(`:313`、`:322`、`:327`、`:333`、`:651`) | 本套件固定詞彙 | 不包(`ownErr`) | `unit-diagerr` O1–O4 |
+     | 9 | createTable 自身之 `invalid createTable: sample is not an effective object`(pg1205 起固定詞彙,原 `obj[…] is not an effective object`)、`invalid createTable: …`(`:313`、`:322`、`:327`、`:333`、`:651`) | 本套件固定詞彙 | 不包(`ownErr`) | `unit-diagerr` O1–O4 |
      | 10 | select、delAll 之 cvFind/cvOrder 錯誤(`:776`、`:1942`)與 buildSelect/buildDelete 錯誤(`:794`、`:1952`) | 本套件(含呼叫端欄名與使用端 hook 訊息之回顯,見已知限制 1) | 不包 | O5–O7、O16 |
      | 11 | insert、insertBulk 之 checkData(`:1065`、`:1199`),save 整批檢核(`:1347`),checkKeys(`:255`) | 本套件固定詞彙(`invalid id|data`) | 不包 | O8–O10、O14 |
-     | 12 | selectByPk 之 `can not select by pk[…]`(`:946`)、select 之 `can not select by find[…]` | 本套件(含呼叫端輸入回顯) | 不包 | O15 |
+     | 12 | selectByPk 之 `can not select by pk`、select 之 `can not select by find`(pg1205 起固定詞彙,原帶 `[<主鍵>]`、`[<條件>]` 回顯) | 本套件固定詞彙 | 不包 | O15、`unit-createtable-types` Y5 |
      | 13 | save、del 逐筆之 `rowErrs[k]`(`:1396`)、`idErrOf`(`:1820`)、genInsert/genConflict 之 `err.message`(`:1507`)、`'no column to update'`(`:1613`) | 本套件固定詞彙 | 不包 | O11–O13 |
      | 14 | save INSERT/UPDATE、del 逐筆之 `err: err.message`(`:1581`、`:1672`、`:1854`) | 後端錯誤(取自接縫已遮罩之錯誤) | 外來:接縫(逐筆 `err` 建立時即遮) | F3;`api-diaglog` |
      | 15 | createTable、delAll 之 `.catch((err) => res = err.message)`(`:701`、`:2014`) | 後端錯誤(接縫已遮罩) | 外來:接縫 | F3;`api-diaglog` |
@@ -314,11 +314,12 @@
      | 19 | `pgClient(mode)` 之 `client.on('error', …)`(連線建立後被後端或網路非同步中斷;驅動僅在**無進行中語句**時於 client 發 `error` 事件,無監聽者即未捕捉例外使行程終止並把錯誤原文印到 stderr;**第 162 項已掛**) | 驅動(外來值) | `diag('client error', { mode, ...diag.brief(errClient) }, () => errClient)`:預設只輸出標籤與摘要〔`errType`、`errCode` 如 `DatabaseError`、`57P01`〕,`logDetail` 為遮罩後細節,`funLog` 取代 console;不經 `diag.err`(不對外);該次操作以既有失敗通道回報(驅動令其後語句 reject:`not queryable`) | `unit-clienterr` C1–C3;`api-clienterr`(真後端) |
      | 20 | console 出口 | 無(僅 getDiag) | — | 單一出口掃描 |
      | 21 | `rejectIn(mode, err)`(第 557 項,R19):入口階段(option、data、pk 之讀取)拒絕 | 固定詞彙(`invalid data|option|option.<鍵>|pk: must be a readable value`,`ownErr` 登記);option 成員為存取器拋錯亦轉固定詞彙(第 557 項對齊輪起,原為外來值經 `diag.err`) | 固定詞彙不包、不經 `diag.err`;error 事件 `data` 為 `null` | `unit-readable-probe`;`unit-readable-align`;`unit-diaglog` 〈驅動呼叫之單一接縫〉(diag.err 4) |
+     | 22 | `pgClose(client, mode, done)` 之 catch → `diag('client end failed', { mode, ...diag.brief(err) }, () => err)`(pg1205b,R23):寫入已定案(`done` 為 true)後 `pgEnd` 失敗 | 驅動(外來值,已於接縫 `pgEnd` 經 `diag.err` 遮罩) | 診斷輸出:預設只輸出標籤與摘要〔`errType`、`errCode`〕,`logDetail` 為遮罩後細節,`funLog` 取代 console;**不 reject、不發 `error` 事件**,呼叫端得原結果;`done` 為 false 者照舊 `pgEnd` 拋出 | `unit-end-after-write` E1(8 站點之寫入 6 + 變體)、E4(`funLog` 拋錯不影響結果);`api-returnlist-pk` M6(真後端) |
   5. **回傳契約**:無憑證之值與修改前相同(身分、訊息、事件 payload 與先後);`test/tools/diagScenario.mjs` 情境之結果逐項等於 `test/tools/diagGolden.json`(由修改前 HEAD 產生,第 161 項**未重產**,仍全綠),五種選項組合皆同(`api-diaglog` 〈回傳契約不變〉).含憑證者(S29)為預期之行為變化,見 README〈Breaking changes〉.
 - 盤點指令(可重跑;判準括號內為預期):
   - `rg -n "console\.|process\.(stdout|stderr|emitWarning)" src` (僅註解:無程式碼)
   - `rg -n "new PgClient|client\.(connect|query|end)\(" src/WOrmPostgresql.mjs` (程式碼各恰 1,於 `pgClient`、`pgConnect`、`pgRun`、`pgEnd`;其餘為註解)
-  - `rg -n "diag\.err\(" src/WOrmPostgresql.mjs` (10 處程式碼,另註解)、`rg -n "diag\(" src/WOrmPostgresql.mjs` (3 處,第 162 項;其餘 2 為 emitChange/emitError 之 catch)、`rg -n "client\.on\(|pgClient\(" src/WOrmPostgresql.mjs` (`client.on('error'` 恰 1 處於 `pgClient` 內;`pgClient('<操作名>')` 8 個呼叫點:createTable、select、selectByPk、insert、insertBulk、save、del、delAll)、`rg -n "from 'wsemi/src/getDiag(Secrets)?\.mjs'" src` (各 1)、`ls src/getDiag.mjs` (不存在)
+  - `rg -n "diag\.err\(" src/WOrmPostgresql.mjs` (4 處程式碼,為 `pgClient`、`pgConnect`、`pgRun`、`pgEnd` 四個接縫,另註解)、`rg -n "diag\(" src/WOrmPostgresql.mjs` (4 處程式碼:emitChange/emitError 之 catch 2、第 162 項 `client error` 1、pg1205b `client end failed` 1)、`rg -n "client\.on\(|pgClient\(" src/WOrmPostgresql.mjs` (`client.on('error'` 恰 1 處於 `pgClient` 內;`pgClient('<操作名>')` 8 個呼叫點:createTable、select、selectByPk、insert、insertBulk、save、del、delAll)、`rg -n "from 'wsemi/src/getDiag(Secrets)?\.mjs'" src` (各 1)、`ls src/getDiag.mjs` (不存在)
 - 測試與指令:
   - `npx mocha --no-parallel test/unit-diaglog.test.mjs test/unit-diagerr.test.mjs --timeout 180000`(不需 docker,假 `pg.Client`:`test/tools/fakePg.mjs`).`unit-diaglog`:wsemi 語料 wire 子集之接線(DISPOSITION 表逐案處置,日後 wsemi 新增 wire 案即轉紅)、選項與出口、秘密來源接線、單一出口與站點盤點、建構函式訊息;`unit-diagerr`:對外錯誤值之站點矩陣(F1–F6)與固定詞彙原樣(O1–O16).形態類測試(字串、鍵、Symbol、包裝物件、Proxy、二進位、Error、循環、數字秘密、摘要代碼集合、秘密導出)已刪,由 wsemi 語料於 wsemi 內測一次(D5).
   - `npx mocha --no-parallel test/api-diaglog.test.mjs --timeout 180000`(需 docker,容器 `worm-test-pg-diaglog`、埠序號 7):預設/logDetail/funLog 實測 console、回傳契約 golden、憑證不外洩、**真驅動之對外錯誤值**(PG-R3 畸形網址 8 操作;後端回顯資料值等於密碼之 insert/insertBulk/select/delAll/createTable/save/del)。
@@ -329,7 +330,7 @@
 - 驗證(第 187 項 a-pg,2026-10-30):wsemi 1.9.32 → 1.9.33;新測試/收緊之斷言對 1.9.32 之 `getDiagBriefErr` 紅(unit 1 案、api 2 案,`errType` 為 `Error` 而期望 `DatabaseError`),對 1.9.33 綠;變異(`types: []`)5 案紅.wsemi 語料新增 wire 案 A11、U22(n/a)、C14(adapt,C01b)已入 DISPOSITION 表.
 - 驗證(第 162 項,2026-10-31):①屬實(實測):HEAD 版 src + 真後端,8 個操作於連線後被 `pg_terminate_backend` 之子行程皆離開碼 1、stderr 為 `node:events … Unhandled 'error' event … error: terminating connection due to administrator command`;②修前紅(以 `git show HEAD:src` 暫時換入,四檔 258 案):48 案紅〔unit-clienterr 23、api-clienterr 21、unit-diaglog 1〔diag 站點數〕、api-write-safety 3〔`name` 短/長汙染、R8 無字串語句〕〕,對照組(進行中語句被終止、`rowMode`/`queryMode` 汙染)HEAD 亦綠;③修後綠:全套 `npm test` 3833 passing / 610 pending / 0 failing(較第 187 項之 3775 增 58 案);④變異 11 個(`tmp/pg/mutate.mjs`:BEGIN/COMMIT/ROLLBACK 退回字串 3、BEGIN 改一般物件 1、移除監聽、監聽重拋、delAll 不掛、沉默吸收、label 帶原文、mode 寫死、`once`)全數殺死;⑤eslint 0 error(改動檔).
 - 已知限制與待裁示:
-  1. **回顯呼叫端自身輸入之訊息不遮**(屬回傳契約;待主控裁示是否同樣遮憑證):`createTable` 樣本非物件之 `obj[<值>]`、`can not select by find|pk[…]`、`cvFind`/`cvOrder` 之欄名回顯與使用端 getter/Proxy 陷阱所拋錯誤之訊息(`cvFind.mjs` 之 `fail('can not read keys: …')`、`invalid find: <hook 訊息> at [find]`);`'error'` 事件之 `data` 引數為呼叫端輸入.
+  1. **回顯呼叫端自身輸入之訊息不遮**(屬回傳契約;待主控裁示是否同樣遮憑證;pg1205 起 `createTable` 樣本非物件之 `obj[<值>]` 與 `can not select by find|pk[…]` 已改固定詞彙,見 R22,不在此列):`cvFind`/`cvOrder` 之欄名回顯與使用端 getter/Proxy 陷阱所拋錯誤之訊息(`cvFind.mjs` 之 `fail('can not read keys: …')`、`invalid find: <hook 訊息> at [find]`);`'error'` 事件之 `data` 引數為呼叫端輸入.
   2. (已於第 162 項解決,見站點 19)`new PgClient` 原未掛 `client.on('error')`:連線建立後被後端非同步中斷為未捕捉例外.現各 client 建立即掛監聽(吸收+`diag('client error')` 摘要),行為變更見 README〈Breaking changes (connection interruption, transaction statements)〉.**已知限制**:①驅動只在無進行中語句時於 client 發 `error` 事件(有進行中語句時錯誤交給該語句、無此事件),故吸收之情境為連線後至首個語句之間、insert/insertBulk 各語句之間、`end()` 之前等空檔;②`client.end()` 於已中斷之 client 之行為由驅動決定(`pgEnd` 之 reject 仍經 `diag.err` 後拋出,同既有).
   3. (已於第 162 項解決,見 R8)`BEGIN/COMMIT/ROLLBACK` 原不經 `pgq`:`Object.prototype.name` 資料型汙染時 pg 當具名語句,現已經 `pgq`.
   4. wsemi 規格之已知限制(dspec §5)適用:reject 清單之短密碼(< 4 字元)不遮、單獨帳號於 reject 不遮、私有欄位無法複製至副本、Node < 20.16 無 `util.types` 時 Proxy 不可偵測等(`pg` 之 `DatabaseError` 之 `errType` 見上〈`errType` 之類別名〉,wsemi ≥ 1.9.33 起已為 `DatabaseError`).
@@ -386,6 +387,80 @@
   7. `createTable` 讀取可讀而無效之引數(如 `cl` 不合)而拒絕時,error 事件之 `data` 為呼叫端之 `arr`,其巢狀成員若為不可讀值(`{ a: revoked }`,只作 JSONB 型別推定而不讀)亦隨之交給訂閱函數;與 A4「不把不可讀之值交給訂閱函數」之字面有落差,待主控裁示(見 state.md 第 557 項待裁示 3).
   4. `option.autoInsert` 之值不經判斷函數(僅真假值),不探針(已撤銷之 Proxy 視為真值);`opt.logDetail`、`opt.funLog` 由 wsemi `getDiag` 讀取(只收 `true`/函數,其餘忽略),本套件不探.
   5. `createTable` 樣本之成員值僅作型別推定(不可讀成員得 JSONB 欄,不拒絕).
+
+## R20 `insert(…, {returnList:true})` 之逐筆結果以資料庫之判定為準(pg1205,2026-12-15;使用端回報;S44–S48)
+
+- 規則(**方案 B,pg1205b,2026-12-15,使用者裁示 1**):逐筆 `nInserted` 不由 JS 端模擬主鍵欄之型別轉換與相等判定(原 `normPk`、`pgBools` 已刪),亦不以主鍵文字回比(pg1205 之 `RETURNING "pk"::text` 與 `"pk" = $n` 比對方案〔`listOfInserted`、`MAX_MATCH`、`isTextRows`〕已移除,其固有限制 M5 五案隨之消失),而由資料庫以**逐筆 INSERT 之 `rowCount`** 於**同一交易內、COMMIT 之前**給出:
+  - S44 各批照常送出 `INSERT … ON CONFLICT (pk) DO NOTHING`,語句與 `returnList:false` **逐字相同**(無 `RETURNING`、無 `rowMode`),以該批 `rowCount` 判定.
+  - S45 `rowCount` = 該批筆數 → 該批全為 1;`rowCount` = 0 → 該批全為 0;**兩者不多送語句**(筆數即可判定;逐批判定,各批結果依批序串接).
+  - S46 任一批 `0 < rowCount < 該批筆數`(混合)→ 單看筆數無從知道是哪幾筆:**立即(其後之批不再送出)`ROLLBACK` 整個交易 → 新 `BEGIN` → 依輸入序對每筆輸入各送一個單列 `INSERT … ON CONFLICT (pk) DO NOTHING`(僅含該列自有之鍵;缺鍵於多列語句為 `DEFAULT`、於單列語句為不列該欄,語義相同)→ 各句 `rowCount`(1 插入、0 略過)為該筆結果、其和為 `nInserted` → 全部成功才 `COMMIT`**;結果與筆數取自實際提交之交易,第一次交易之筆數不參與(`nIns`、`flags` 於重做前重設).
+  - S47 失敗即回滾:驅動拋錯原樣(經 `pgRun` 之 `diag.err`);`rowCount` 不是 `0..該句筆數` 之整數(首次交易之批:`Number.isInteger`、`≥ 0`、`≤ 該批筆數`;重做之單列:恰 0 或 1)→ 固定訊息 `invalid insert: can not match the inserted rows to the input`(`MSG_BAD_MATCH`,**僅剩此一用途**,不回顯輸入);重做之 `ROLLBACK`、第二個 `BEGIN`、逐筆 INSERT、`COMMIT` 任一步失敗皆由 `catch` 之 `ROLLBACK`(失敗吞掉)收束後原錯誤 reject,序列不含 `COMMIT`.
+  - S48 **COMMIT 成功之後不得再有會拋錯之運算或語句**:`{ nIns, list }` 於 COMMIT 之前算定,COMMIT 之後只回傳;連線關閉之失敗見 R23(不 reject).
+  - S51 單列寬度守門(外審#10):`returnList:true`(`insertBatches` 之 `returnPk`)者,`genInsert` 組出之單一語句綁定參數 > 65535(依筆數切批後只可能為單一筆之有值鍵數逾 65535)時,於送出該列所在之批之前拋固定詞彙 `invalid insert: too many columns`(其前已送出之批隨交易 `ROLLBACK`,不 `COMMIT`),由 `insertBatches` 之 catch `ROLLBACK` 後 reject.**`returnList:false` 與 `insertBulk` 不變**.重做之單列語句參數數不多於該列於批內者,故重做階段不須再檢(`nCols` 為全資料之最大欄數,`nPerBatch` 之切法使任一批之單列有值鍵數 ≤ 65535 或批為單列).
+  - `returnList:false` 之語句、結果與效能不變.
+- **行為改變(README〈Breaking changes〉已載)**:①混合批之呼叫其語句數 = 輸入筆數 + 第一次交易之批數 + 交易控制語句,與輸入筆數同階;②語句級觸發器之觸發次數隨語句數而變(混合時每筆一次);③第一次交易中之列級觸發器與 `nextval` 於 `ROLLBACK` 之前已發生而不復原;④結果對應第二個(實際提交之)交易.
+- 站點全集:`rg -n "RETURNING|listOfInserted|MAX_MATCH|isTextRows|rowMode|MSG_BAD_MATCH|MSG_TOO_WIDE" src/WOrmPostgresql.mjs`(判準:`RETURNING` 於 `insertBatches` 為 0 處〔`save` 之 `RETURNING (xmax = 0)` 另案〕、`listOfInserted`/`MAX_MATCH`/`isTextRows`/`rowMode` 為 0 處、`MSG_BAD_MATCH` 2 處使用〔首批筆數不可用、重做單列筆數不可用〕、`MSG_TOO_WIDE` 1 處使用〔S51〕);`rg -n "normPk|pgBools|genInsertList" src test` 須為空(判準:無).
+- 測試與指令:
+  - `npx mocha test/unit-returnlist-seq.test.mjs --timeout 180000`(假驅動,不需 docker):Q1 returnList:false 語句不變(部分插入不重做、不可用之筆數照舊加總而不拒絕);Q2 各批筆數可判定者語句與 `returnList:false` 逐字相同、不多送、無 `RETURNING`/`rowMode`;Q3 混合 → `BEGIN, INSERT, ROLLBACK, BEGIN, 逐筆 INSERT…, COMMIT` 序列、單列語句全文與值(數字/字串/Date/布林)、各筆缺鍵/null/undefined 之欄、2500 筆、50000 筆分 3 批而第 2 批混合(第 3 批不送)、重做結果取自重做、什麼算混合(1/2、2/3 重做;0、全、全不重做);Q4 每一步失敗(首批 INSERT、第一個 ROLLBACK、第二個 BEGIN、逐筆第 j 筆、COMMIT)序列皆以 `ROLLBACK` 結束且無 `COMMIT`,收束之 `ROLLBACK` 自身失敗時仍 reject 原錯誤,筆數不可用之固定訊息逐案(首批 8 種〔含比筆數多 1〕、重做單列 10 種);所有交易控制語句為 null 原型、`queryMode` 為 `extended`、綁定值為 `[]`;Q5 COMMIT 之後只有 `end`;Q6 單列逾 65535 有值鍵之固定訊息(S51;恰 65535 照送、`returnList:false` 不變、寬列在窄列之後者窄列之批已送出而 `ROLLBACK`、不 `COMMIT`).
+  - `npx mocha test/api-returnlist-pk.test.mjs --timeout 900000`(需 docker,容器 `worm-test-pg-returnlist`、埠序號 9):M1 矩陣(`test/tools/pkMatrix.mjs`,主鍵欄型別 × 輸入寫法〔新/已存在/同批重複同寫法與異寫法〕598 格,預言機為「對每筆輸入單獨 INSERT 後 ROLLBACK」,方案 B 下 **0 格不符**〔pg1205 修前 121 格、舊比對方案 5 案不符〕);M2 併發(兩交易同序插入重疊鍵、異寫法);M3 觸發器改寫主鍵(全插入、全未插入、混合為資料庫逐筆判定);M4 大批次(2750 筆混合批〔每第 3 個已存在、每第 10 個重複、寫法混用〕;70000 筆跨 65535 參數上限而兩批各由筆數判定〔不重做〕;1000 欄寬表每批 65 筆、第二批混合而逐筆重做;後批失敗全回滾);**M5 五案(`NUMERIC(4,1)` 兩案、`TIMESTAMPTZ(0)`、`extra_float_digits=0` 之 `DOUBLE PRECISION`、改寫主鍵之 BEFORE 觸發器 `A→Y,B→A`)為一般通過案**(逐筆結果與表內容皆等於預言機,含混合守衛〔案例確為混合批〕);M7 重做於真 PG 之觸發器行為(列級觸發器兩交易皆跑、語句級觸發器依提交交易之語句數、序列已耗用不復原、重做失敗全回滾、首批失敗無重做).
+  - 變異:見本節末〈變異結果〉.
+- 已知限制:①連線關閉失敗見 R23(不 reject);COMMIT 之確認訊息於傳輸中遺失(伺服端已提交而客戶端未收到)無從消除,其現象為 COMMIT 那一句 reject;②兩交易以相反順序插入重疊之主鍵會死結(PostgreSQL 既有行為,整筆 reject、無寫入);③`save` 之 `RETURNING (xmax = 0)` 不在本規則範圍,另案;④混合批之代價(語句數與輸入筆數同階)為方案 B 之取捨(使用者裁示 1);⑤`insertBulk` 單列逾 65535 值仍照送(範圍外,見 state.md).
+- 方案 B 之後已不適用之舊限制(pg1205 外審 sol 重現者):(a)型別修飾欄、(b)有損 `::text`、(c)改寫主鍵之觸發器、(d)分批間他交易刪除既有列、(e)`SELECT` 相等異於仲裁索引/資料表繼承/RLS/`search_path`——此五類皆源自「以 `RETURNING "pk"::text` 與 `"pk" = $n` 映回輸入序」,方案 B 不比對主鍵、不送 `SELECT`,故不再存在((a)(b)(c) 於 M5 轉為通過案;(d)(e) 無對應語句).
+
+### 變異結果(R20、R23 共用;pg1205b,工具 `mutcheck.mjs`,測試範圍 `unit-returnlist-seq`、`unit-end-after-write`、`unit-diagerr`、`unit-diaglog`)
+
+- 本節變異代號(A、B、C、S、P、R、M 加序號)為本輪自訂或機械變異之編號,與規則編號 S1–S54 無關(如變異 S11 為 `del` 之 `done` 恆真,規則 S11 為壞 find 之時序).
+- **自訂變異 50 項**(混合判定與早退 A01–A16、筆數檢核 B01–B06、回滾/寬度/`returnPk` C01–C06、六個寫入站點之 `pgClose` 還原為 `pgEnd`/`done` 恆真/`mode` 錯寫 S01–S14、`pgClose` 內部 P01–P06、讀取類誤用 `pgClose` R01–R02):首輪 `killed 45/50 survived 4 timeout 1`.處置:
+  - A10(重做之單列語句改為整批,同步逾時):Q3 小案先於 50000 筆案轉紅;補跑(`--bail`,只跑 `unit-returnlist-seq`)被殺.
+  - C02(收束用之 `ROLLBACK` 失敗覆蓋原錯誤)存活 → 補案 Q4〈the ROLLBACK that follows a failure fails too〉,被殺.
+  - C06(`returnPk` 為 false 者亦走筆數判定)存活 → 補案 Q1 兩案(部分插入不重做、不可用筆數不拒絕),被殺.
+  - A08(重做之 `nIns += 1`)存活 → **等價**(見下).
+  - S11(`del` 之 `done` 恆真)存活 → 原判等價,**外審 F01 指出為誤判**(整批性失敗於連線之後可達,見下)→ 補案 E2〈del: a whole-batch failure after connecting …〉,被殺.
+- **機械變異 148 項**(`--at`:`pgClose` 611–627、`insertBatches` 675–797、`insert` 之呼叫 1338–1363、六個關閉站點):首輪 `killed 137/148 survived 11`.處置:
+  - `await` 刪除 7 項(`pgClose` 內 `!done` 分支與六個站點之 `await pgClose`)存活 → 補案 `unit-end-after-write` E5(end 延後完成之驅動,settle 時須已關閉,resolve 與 reject 各路徑皆然),重跑被殺.
+  - 重做之 `ROLLBACK`、第二個 `BEGIN` 之綁定值 `[]` → `undefined` 2 項存活 → 補 Q3 斷言(所有交易控制語句之 `values` 為 `[]`、`queryMode` 為 `extended`),重跑被殺.
+  - 重做之 `nIns = 0` → `1`/`-1` 2 項存活 → **等價**(見下).重跑 `killed 9/11 survived 2`.
+- **最終一輪**(對定稿之 `src` 與測試):自訂 51 項(含 A17 `-0` 不正規化)`killed 50/51`(存活 A08 等價;S11、A17 被殺);由外審 F02、F05 導出之自訂 8 項(N01/N02 去 `save`/`del` 之 `client !== null` 保護、N03 筆數上界 `size+1`、N04/N05 逐筆有 `ok:0` 時改為 reject、N06 `list` 移到 `COMMIT` 之後、N07/N08 重做之 `ROLLBACK`/`BEGIN` 設定物件改一般原型)`killed 7/8`(存活 N06 等價);機械 156 項(同範圍)`killed 153/156`(存活 M076、M077 等價,逾時 M063 以 `--rerun --ids M063 --bail` 重跑被殺).
+- **等價之理由與可重跑之證據**:
+  - **N06(`list` 於 `COMMIT` 前或後建構)**:`list` 由純 JS 物件字面量與 `flags.map` 組成,不呼叫驅動或使用端程式,物件字面量之建構不觸發 `Object.prototype` 之 setter,故前後結果與例外面相同;建構早於 `COMMIT` 為設計(`COMMIT` 後不得有會拋之運算),寫於程式註解.證據:`mutcheck --custom <N06 規格>`(`expect: survived`).
+  - `nIns`(A08、重做之 `nIns = 0` 兩項):重做階段只在 `returnPk` 為 true 時可達,而 `insertBatches` 之呼叫處恰兩個:`insert`(`returnPk` 即 `returnList`;為 true 時 `res = list`,`nIns` 只在 else 分支取用)與 `insertBulk`(`returnPk` 預設 false).故重做階段之 `nIns` 不經任何公開路徑可見;保留之目的是令 `insertBatches` 之回傳值於兩種形態皆為「實際提交之交易所插入筆數」.證據:`rg -n "insertBatches\(|nIns" src/WOrmPostgresql.mjs`.
+  - **S11(`del` 之 `done` 恆真)不是等價變異**(更正:首版誤判為不可達,由外審 F01 指出):`del` 於連線之後逐筆建句(`buildDelete`,`src/WOrmPostgresql.mjs` `del` 之 `pmSeries` 回呼),`Object.prototype` 被資料型汙染時建句後之語句核對失敗(`invalid find: internal statement check failed (statement check)`)使 `pmSeries` reject,`isErr` 為 true 且 `client !== null`,走 `pgClose(client, 'del', false)`.觸發法同 `unit-diagerr` O16(以 `Object.prototype.isRawInstance` 之 getter 就地改寫 knex 所讀之 Date,共用 `test/tools/fakePg.mjs` 之 `withDatePollution`),輸入為 `w.del({ id: <Date> })`.該案之斷言:關閉失敗時 reject 為關閉失敗之值(`28P01`)、**不送** `client end failed` 診斷;S11 變異使其多送一則診斷、改以核對失敗之訊息 reject,而轉紅(補案後以 `mutcheck --rerun` 重跑確認被殺).證據:`rg -n "withDatePollution" test`.
+
+## R21 `createTable` 之欄位型別推定(pg1205;S49)
+
+- 規則:`getValueType` 之固定常數集合依樣本值之 JS 型別推定(README〈`createTable` column types〉為對外之表):`isstr`:形如 `YYYY-MM-DDTHH:mm:ss[.fff][Z]` 且 wsemi `istime` 判定為實際存在之時刻(年 `0000` 另排除)→ `TIMESTAMPTZ`,其餘 `TEXT`(含 `+08:00`、僅日期、數字字串);`isnbr`:非整數 → `DOUBLE PRECISION`,int32 內整數 `INTEGER`,int64 `(-2^63, 2^63)` 內 `BIGINT`(下界為開區間:數值 `-2^63` 之十進位文字 `-9223372036854776000` 逾 int64 下界而被 PostgreSQL 拒收,外審#9;int64 兩端附近 10001 個 double 僅此一值逾界),其餘(逾 int64、`-2^63`、±Infinity、NaN)`DOUBLE PRECISION`;`isbol` → `BOOLEAN`;`null` → `TEXT`;真 Date(以內部槽判定,不呼叫其方法)→ `TIMESTAMPTZ`,無效 Date → `null` 由 `genSqlForCreateTable` 以 `invalid createTable: invalid date value at [<i>]` 拒絕(送出任何語句之前);其餘 `JSONB`.
+- BIGINT 經驅動讀回為字串(README 已載).
+- 測試:`unit-createtable-types`(Y1 數值〔含 BIGINT 不變式:凡推為 BIGINT 者其十進位文字落在 int64 內〕、Y2 Date、Y3 ISO 字串、Y4 其餘型別、Y6 樣本鍵於兩次讀取之間改變不得送出零欄表);`api-returnlist-pk` T1(各型別建表、寫入、讀回之真資料庫對照).
+- 盤點:`rg -n "getValueType|reIsoTime" src/WOrmPostgresql.mjs`(定義 1 處、使用 1 處).
+
+## R22 訊息不回顯呼叫端之輸入(pg1205;S50;與 R17、R18 一致)
+
+- 規則:本套件以固定詞彙組成之錯誤不得含呼叫端給的值之文字:`MSG_BAD_SAMPLE`(`invalid createTable: sample is not an effective object`,3 處:`createTable`、`genSqlForCreateTable` 之 `iseobj` 與零欄防線)、`MSG_BAD_FIND`(`can not select by find`)、`MSG_BAD_PK`(`can not select by pk`)、`MSG_BAD_MATCH`(R20).欄名、運算子名之定位資訊(`invalid find: … at [path]`、`unsupported operator [..]`)維持(使用者要求保留位置;不在此規則內,另案 PG12);`error` 事件之 `data` 引數仍為呼叫端給的輸入(可讀而無效者,state.md 第 557 項待裁示 3 已裁維持).
+- 盤點:`rg -n "MSG_BAD_" src/WOrmPostgresql.mjs`;`rg -n "obj\[\$\{|can not select by (find|pk)\[" src`(須為空).
+- 測試:`unit-createtable-types` Y5、Y6;`unit-diagerr` O 系列(固定詞彙原樣)、`test/tools/diagGolden.json`(4 字串由 `obj[…]` 改為固定詞彙,為本規則之意圖內變化).
+
+## R23 寫入類函數於資料庫已定案後,連線關閉失敗不 reject(pg1205b,2026-12-15;使用者裁示 2;S52–S54)
+
+- 規則:
+  - S52 寫入類公開函數(`createTable`、`insert`、`insertBulk`、`save`、`del`、`delAll`)之 `finally` 關閉連線一律經 `pgClose(client, mode, done)`,`done` 為 `!isErr`(該次操作未失敗:資料庫已提交〔`COMMIT` 成功〕,或單一非交易語句已成功,或 `save`/`del` 各筆語句皆已定案而整批未失敗).`done` 為 true 時 `pgEnd` 之失敗**不 reject、不發 `error` 事件**,改走既有診斷出口 `diag('client end failed', { mode, ...diag.brief(err) }, () => err)`(R18 站點 22;預設只輸出標籤與摘要,`logDetail` 為遮罩後細節,`funLog` 取代 console),呼叫端得原本之結果並照常收到 `change` 事件、快取照常清除.
+  - S53 `done` 為 false(操作已失敗,將以該失敗 reject)者維持既有行為:`pgEnd` 之失敗(經接縫 `diag.err` 之遮罩副本)自 `finally` 拋出而取代原錯誤、不發 `error` 事件(既有行為,見 state.md 範圍外發現).讀取類(`select`、`selectByPk`)不在本規則範圍(無提交點),維持 `await pgEnd(client)`,關閉失敗仍 reject.
+  - S54 `pgClose` 為寫入類關閉連線之單一出口:`pgEnd(` 共 5 處(定義 1、`pgClose` 內 2、讀取類 `select`/`selectByPk` 各 1);`pgClose(` 共 7 處(定義 1 + 6 個寫入站點);診斷出口為 `diag(` 第 4 站,其 label 固定、safe 只含 `mode` 與 `diag.brief`.
+- **站點全集**(盤點:`rg -n "pgEnd\(|pgClose\(" src/WOrmPostgresql.mjs`;判準:下表 8 個公開函數之關閉處恰各 1,其餘為定義與 `pgClose` 內之呼叫):
+
+  | 函數 | 關閉處 | 提交點(之後關閉失敗不 reject) | 改後行為 | 測試 |
+  |---|---|---|---|---|
+  | `createTable` | `finally { pgClose(client, 'createTable', !isErr) }` | `CREATE TABLE` 語句成功(單一非交易語句) | resolve `{ ok: 1 }`;診斷 1 則;DDL 失敗者照舊 reject | `unit-end-after-write` E1/E2;`api-returnlist-pk` M6 |
+  | `insert`(含 `returnList`、含混合批重做) | `finally { pgClose(client, 'insert', !isErr) }` | `COMMIT` 成功 | resolve 原結果(兩種形狀)、發 `change`;COMMIT 失敗者(`isErr`)照舊 reject | E1(含 `returnList`、重做變體)/E2(COMMIT 失敗);M6 |
+  | `insertBulk` | `finally { pgClose(client, 'insertBulk', !isErr) }` | `COMMIT` 成功 | resolve `{ n, nInserted, ok }`、發 `change` | E1/E2;M6 |
+  | `save` | `finally { if (client !== null) pgClose(client, 'save', !isErr) }` | 各筆語句皆定案(逐筆結果已定)且整批未失敗;各筆自身失敗保留為該筆 `ok: 0` 與 `err` | resolve 逐筆結果、發 `change`;`client === null`(全數於連線前拒絕)不連線亦無關閉 | E1(含 `autoInsert:false` 變體)/E2;M6 |
+  | `del` | `finally { if (client !== null) pgClose(client, 'del', !isErr) }` | 同 `save` | resolve 逐筆結果、發 `change` | E1/E2;M6 |
+  | `delAll` | `finally { pgClose(client, 'delAll', !isErr) }` | `DELETE` 語句成功(單一非交易語句) | resolve `{ n, nDeleted, ok }`、發 `change` | E1/E2;M6 |
+  | `select` | `finally { await pgEnd(client) }` | (讀取,無提交點;**維持**) | 關閉失敗仍 reject(遮罩副本) | E3;`unit-diagerr` F4(讀);M6〈a read still rejects〉 |
+  | `selectByPk` | `finally { await pgEnd(client) }` | (讀取,無提交點;**維持**) | 同 `select` | E3;`unit-diagerr` F4(讀) |
+
+- 已知限制:COMMIT 之確認訊息於傳輸中遺失(伺服端已提交、客戶端未收到回覆)時,`COMMIT` 那一句 reject,與「提交前失敗」無從區分,為固有限制(README 〈Breaking changes (no reject after the database has committed)〉已載;呼叫端須於連線類錯誤時先查表再重試).`del` 之 `done` 為 false 之路徑(`isErr` 為 true)**可達**:逐筆語句失敗被收為該筆 `ok: 0`,但連線之後逐筆建句失敗(`Object.prototype` 被資料型汙染時語句核對失敗)為整批性失敗,走 `pgClose(client, 'del', false)`,關閉失敗取代原錯誤且不送診斷;由 E2〈del: a whole-batch failure after connecting …〉釘住,`!isErr → true` 之變異(S11)被殺(見變異結果).
+- 測試與指令:`npx mocha --no-parallel test/unit-end-after-write.test.mjs test/unit-diagerr.test.mjs test/unit-diaglog.test.mjs --timeout 180000`(假驅動,不需 docker;E1 六個寫入函數 + 變體各自於關閉失敗時 resolve 原結果、恰 1 則診斷〔標籤、摘要只含 mode/errType/errCode、不含憑證與錯誤原文〕、`change` 一次、`error` 事件 0 次;`save`/`del` 逐筆失敗(`ok: 0`)而關閉失敗者仍 resolve、診斷 1 則;`useCache` 下寫入後即使關閉失敗快取仍清除;`save`/`del` 全數於連線前拒絕者不連線、無關閉亦無診斷;E2 提交前失敗〔各函數之連線後第一個失敗語句、`COMMIT` 失敗、`del` 於汙染下連線後建句失敗〕仍 reject 且關閉失敗不產生診斷;E3 讀取類仍 reject;E4 `funLog` 拋錯不改變 resolve 結果;E5 以 `end()` 延後完成之驅動斷言 resolve 與 reject 皆於關閉完成之後才 settle、關閉失敗之診斷已送出);`npx mocha --no-parallel test/api-returnlist-pk.test.mjs --timeout 900000`(需 docker)之 M6(真 PostgreSQL,以子類別於真關閉連線後拋錯,資料已提交、結果不變、診斷 1 則).
+- 變異(逐站點):見 R20 末〈變異結果〉.
 
 ## 案例表閘門最終結果(第 3 次執行 v10:定稿實作 vs HEAD `8133f58`;工具 `tmp/cases/gate.mjs v10`;歷程 v8 → v9〔wsemi 組加註 `schema` 旗標重跑〕→ v10〔外審 sol 後 `src/emitKnex.mjs`、`buildSql.mjs`、`WOrmPostgresql.mjs` 有改,整表重跑;runner 加整表全欄快照 `unchangedFull`、預言機改在 select 之前取得;歸類器 patch 4〕)
 
@@ -469,13 +544,13 @@
 - `node test/tools/pollutionSweep.mjs --all --protos --symbols` (diff 0、leak 0;升版 knex 必跑)
 - `node -e "console.log(require('./package.json').dependencies.knex)"` (確切版本字串 `3.3.0`,不含 `^`/`~`;`npm ls knex` 單一版本)
 - `docker volume ls -q -f dangling=true | wc -l` 於全套測試前後 (不增)
-- 第 153、161、162 項(R18):`rg -n "console\.|process\.(stdout|stderr|emitWarning)" src` (無程式碼,僅註解)、`rg -n "diag\(" src/WOrmPostgresql.mjs` (3 處)、`rg -n "diag\.err\(" src/WOrmPostgresql.mjs` (9 處程式碼)、`rg -n "from 'wsemi/src/getDiag(Secrets)?\.mjs'" src` (各 1)、`ls src/getDiag.mjs` (不存在)
+- 第 153、161、162 項(R18):`rg -n "console\.|process\.(stdout|stderr|emitWarning)" src` (無程式碼,僅註解)、`rg -n "diag\(" src/WOrmPostgresql.mjs` (4 處)、`rg -n "diag\.err\(" src/WOrmPostgresql.mjs` (4 處程式碼)、`rg -n "from 'wsemi/src/getDiag(Secrets)?\.mjs'" src` (各 1)、`ls src/getDiag.mjs` (不存在)
 - 第 66 項(R17):`rg -n "chkOrmStr\(" src` (WOrmPostgresql 4、cvWrite 2)、`rg -n "chkOrmData\(" src` (恰 1)、`rg -n -i "isCleanStr|isWellFormed|toWellFormed|reLone" src` (空)、`rg -n "emitError\('save', \[|emitChange\('insert', \[" src/WOrmPostgresql.mjs` (皆 `[cloneDeep(v)]`,5 處)、`rg -n "needConn" src/WOrmPostgresql.mjs` (save、del 各 3 處)
 
 ## 已知限制(文件化)
 
 - **order 的 Proxy 陷阱訊息回顯(外審 sol F04;既有,HEAD 同,刻意保留)**:`readOwn` 在 `Reflect.ownKeys`/`getOwnPropertyDescriptor` 拋錯時把呼叫端 hook 的 `err.message`(經 `clean` 限 200 字、去控制字元)放進 `invalid find|order: can not read keys: … at […]`。依本帳本「其餘例外一律包成新 Error(保留其訊息)」規則,訊息只回到寫了該 hook 的呼叫端,不跨越任何信任邊界(JSON 造得出的物件不會有 Proxy 陷阱);若日後要求固定原因字串,屬主控裁示之破壞性微調,本輪不改。
-- **`insert(…, {returnList:true})` 對 BIGINT/NUMERIC 主鍵的字串輸入**:回傳值為字串,輸入須與回傳字串同形(`'01'` 對 BIGINT 欄會逐筆誤報未插入);INTEGER/FLOAT/BOOLEAN 已於第 3 次執行修正(R7)。完整修法需依欄位型別正規化(或由 SQL 回傳輸入序號),屬另案,待主控裁示。
+- **`insert(…, {returnList:true})` 對各型別主鍵之寫法**:原限制(BIGINT/NUMERIC 字串輸入須與回傳字串同形)已於 pg1205(2026-12-15)以資料庫判定解除,見 R20;矩陣(主鍵欄型別 × 輸入寫法 598 格)修後 0 格不符.
 
 - **第 76 項殘餘(R13)**:①視圖輸出欄若取名 `ctid`/`tableoid`/`xmin`/`xmax`/`cmin`/`cmax`,find/order/`opt.pk` 一律拒收(收窄);②63 bytes 以 UTF-8 計,**非 UTF8 伺服器編碼**下長多位元組欄名可被伺服器截斷而解析到他欄(HEAD 同,非回歸;README 限 UTF8);③支援 PG ≥ 12(`oid` 在 PG ≤ 11 且表帶 OIDS 時為系統欄;實測僅 PG 17);④insert/insertBulk/save(autoInsert:true) 不預先拒收系統欄名(由 PG 回報;寫入路徑無「條件變寬」之危險);⑤`delAll` 遇函數名欄名以 DB 錯誤**字串** reject、遇系統欄名以 `Error`(`invalid find`)reject(既有 Q10 之自然結果);⑥`{c:{$in:[]}}` 不引用欄位,錯欄名在此形狀不被回報(R7 裁示).
 - **汙染保證之範圍(R12;外審 opus F2/F3/F4)**:保證涵蓋**資料型汙染**(JSON 造得出之屬性);存取器、函式值、`Symbol` 鍵之汙染需程式碼執行權,不在保證內,惟縱深:表名拆段不用 `String.prototype.split`(`splitDots`;`Symbol.split` 函式可改寫其結果,`pollutionSweep --symbols` 驗證)、驗證通過後之綁定值轉為獨立快照(`snapshotValues`:knex 的 bindings 與 IR 共用 Date 實體,存取器於建句時取得該實體並在連線等待期間改寫即可令送出之值不同於驗證之值,已修並有單元測試)。**連線參數**由 `pg` 自一般物件讀取(`options/host/ssl` 可繼承被汙染之 `Object.prototype`,例如 `options: '-c search_path=other'` 令未限定 schema 之表解析到他 schema):HEAD 同,非回歸,不在本套件控制範圍(`pgq` 只保護 query config)。

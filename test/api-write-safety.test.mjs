@@ -1247,7 +1247,7 @@ describe('write: createTable checks and quotes every name it puts into the DDL a
         assert.deepStrictEqual(pkcols, ['Id'])
         let wo = mk({ cl: 'tt3_case', pk: 'Id' })
         assert.strictEqual((await wo.insert({ Id: 1, userName: 'a', N2: 1.5 })).nInserted, 1)
-        let l = await wo.insert([{ Id: 1, userName: 'dup' }, { Id: 2, userName: 'b' }], { returnList: true }) //RETURNING "Id"
+        let l = await wo.insert([{ Id: 1, userName: 'dup' }, { Id: 2, userName: 'b' }], { returnList: true }) //混合批: ROLLBACK 後逐筆 INSERT ... ON CONFLICT ("Id") DO NOTHING
         assert.deepStrictEqual(l.map((x) => x.nInserted), [0, 1])
         assert.strictEqual((await wo.insertBulk([{ Id: 4, userName: 'd' }])).nInserted, 1)
         let s1 = await wo.save({ Id: 2, userName: 'b2' }) //ON CONFLICT ("Id") DO UPDATE SET "userName"
@@ -1406,7 +1406,8 @@ describe('write: save (autoInsert) ON CONFLICT ... DO UPDATE SET quotes the colu
         let has = (re) => texts.some((t) => re.test(t))
         assert.ok(has(/ON CONFLICT \("time"\) DO UPDATE SET "name" = EXCLUDED\."name", "tag" = EXCLUDED\."tag" RETURNING \(xmax = 0\) AS inserted$/), JSON.stringify(texts))
         assert.ok(has(/values \(\$1\) ON CONFLICT \("time"\) DO NOTHING RETURNING \(xmax = 0\) AS inserted$/), JSON.stringify(texts))
-        assert.ok(has(/ON CONFLICT \("time"\) DO NOTHING RETURNING "time"$/), JSON.stringify(texts))
+        assert.ok(has(/^insert into "twrite" \("time"\) values \(\$1\) ON CONFLICT \("time"\) DO NOTHING$/), JSON.stringify(texts)) //returnList: 與returnList為false逐字相同之語句, 逐筆結果由筆數或逐筆重做取得, 不附RETURNING(R20)
+        assert.ok(!has(/::text/), JSON.stringify(texts))
         assert.ok(texts.some((t) => /^insert into "twrite" \("time"\) values \(\$1\)$/.test(t)), JSON.stringify(texts)) //insertBulk 無 ON CONFLICT
     })
 })

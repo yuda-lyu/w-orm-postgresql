@@ -202,30 +202,28 @@ describe('A2 order: a Proxy whose key or descriptor read throws is invalid order
 })
 
 
-describe('A2 createTable: a readable sample that is not an effective object keeps the existing message, whatever its string conversion does', function() {
+describe('A2 createTable: a readable sample that is not an effective object is rejected with a fixed message, whatever its string conversion does', function() {
 
-    it('Symbol, null-prototype object, class instance whose toString throws: obj[...] is not an effective object (not invalid sample), the event carries the given value', async function() {
+    it('Symbol, null-prototype object, class instance whose toString throws: invalid createTable: sample is not an effective object (not invalid sample, toString never called), the event carries the given value', async function() {
+        let called = 0
         class Bad {
             toString() {
+                called++
                 throw new Error('SECRET-toString')
             }
         }
         let sym = Symbol('s')
-        //文字: String(值)可轉者為其轉換結果, 拋錯者為內部標籤; 陣列內之元素是否被取為樣本由wsemi isearr決定, 故陣列形只斷言訊息樣式
-        for (let [v, expectText] of [[sym, 'Symbol(s)'], [Object.create(null), '[object Object]'], [new Bad(), '[object Object]'], [[sym], null], [[Object.create(null)], null]]) {
+        //訊息為固定詞彙(R22), 不字串化樣本: 任何樣本之訊息逐字相同, 樣本之toString不被呼叫
+        for (let v of [sym, Object.create(null), new Bad(), [sym], [Object.create(null)]]) {
             let a = mk()
             let r = await collectOp(a.w, (w) => w.createTable('tnew', 'id', v))
             assert.ok(r.has && r.rej instanceof Error)
-            if (expectText === null) {
-                assert.ok(/^obj\[.*\] is not an effective object$/.test(r.rej.message), r.rej.message)
-            }
-            else {
-                assert.strictEqual(r.rej.message, `obj[${expectText}] is not an effective object`)
-            }
+            assert.strictEqual(r.rej.message, 'invalid createTable: sample is not an effective object')
             assert.strictEqual(r.evs.length, 1)
             assert.ok(r.evs[0].d === v, '可讀而型別不符者之event data照既有(呼叫端輸入)')
             assert.deepStrictEqual(a.Fake.calls, [])
         }
+        assert.strictEqual(called, 0)
     })
 
 })

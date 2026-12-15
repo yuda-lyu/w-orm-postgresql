@@ -5,6 +5,8 @@ import cvOrmFind from 'wsemi/src/cvOrmFind.mjs'
 import lowerFind from 'wsemi/src/lowerFind.mjs'
 import chkReadable from 'wsemi/src/chkReadable.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
+import isnbr from 'wsemi/src/isnbr.mjs'
 import { dialectPg } from './buildSql.mjs'
 
 
@@ -68,7 +70,7 @@ let setOwn = (o, k, v) => {
 }
 
 let chkIdent = (k) => {
-    if (typeof k !== 'string' || k === '__proto__' || k.length > MAX_KEY || !reIdent.test(k)) {
+    if (!isstr(k) || k === '__proto__' || k.length > MAX_KEY || !reIdent.test(k)) {
         return `unsupported column name [${clean(k, 60)}]`
     }
     return dialectPg.checkColumn(k)
@@ -89,7 +91,7 @@ export function cvColumn(k) {
 
 //chkKey, order之欄名鍵: 僅識別字(與find同文法: 含63 bytes與系統欄檢核); JSON取值鍵(->、->>、#>、#>>)與::轉型鍵不接受; 回傳欄名
 let chkKey = (k, path) => {
-    if (typeof k !== 'string') {
+    if (!isstr(k)) {
         fail('symbol key is not allowed', path)
     }
     if (k.startsWith('$')) {
@@ -187,7 +189,7 @@ export function cvOrder(order) {
         for (let [k, v] of readOwn(order, 'order')) {
             let p = `order.${clean(k, 30)}`
             let key = chkKey(k, p)
-            let m = typeof v === 'string' ? /^(asc|desc)(?:\s+nulls\s+(first|last))?$/i.exec(v) : null
+            let m = isstr(v) ? /^(asc|desc)(?:\s+nulls\s+(first|last))?$/i.exec(v) : null
             if (m === null) {
                 fail('direction must be asc or desc (optionally followed by nulls first|last)', p)
             }
@@ -224,14 +226,14 @@ export function cvOrder(order) {
  */
 export function cvKey(find, order) {
     let rep = function(k, v) {
-        if (k === 'p' && typeof this.t === 'string') {
+        if (k === 'p' && isstr(this.t)) {
             return undefined //IR葉節點之來源路徑p僅供診斷, 不參與語意(如{a:1}與{$and:[{a:1}]}、selectByPk與select共用快取)
         }
         let raw = this[k]
         if (typeof raw === 'bigint') {
             return { $bigint: String(raw) }
         }
-        if (typeof raw === 'number' && !Number.isFinite(raw)) {
+        if (isnbr(raw) && !Number.isFinite(raw)) {
             return { $num: String(raw) }
         }
         let ms = getTime(raw)

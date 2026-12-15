@@ -6,6 +6,9 @@
 //  boolRaw(c, op, v): 回傳 { sql, bindings } 之 raw 片段(?? 為識別子佔位), 例 PG: { sql: '?? IS TRUE', bindings: [c] }
 //  falseRaw: 恆假之 raw 片段字串(例 'false'; 不引用欄位)
 //  checkColumn(c): 同 lowerFind 之 opt.checkColumn(縱深防禦, 於發射端再檢一次)
+import isstr from 'wsemi/src/isstr.mjs'
+import isbol from 'wsemi/src/isbol.mjs'
+import isnbr from 'wsemi/src/isnbr.mjs'
 
 let put = (arr, v) => {
     Object.defineProperty(arr, arr.length, { __proto__: null, value: v, enumerable: true, writable: true, configurable: true })
@@ -15,15 +18,15 @@ let OPSQL = Object.assign(Object.create(null), { eq: '=', ne: '!=', gt: '>', gte
 //reIdent: 發射端對欄名之縱深檢核(與 cvOrmFind 同文法): 防 knex 對識別子字串之特殊解析(a.b -> "a"."b"、a as b 別名、* 星號)
 let reIdent = /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u
 
-let isScalar = (v) => {
-    let t = typeof v
-    if (t === 'string' || t === 'boolean') {
+//isScalar: 可作綁定值之純量(字串、布林、非 NaN 之數值、有效 Date); 為本套件唯一之實作, buildSql 之驗證亦引用此函數(同一判準, 發射與驗證不致分歧)
+export let isScalar = (v) => {
+    if (isstr(v) || isbol(v)) {
         return true
     }
-    if (t === 'number') {
-        return !Number.isNaN(v) //±Infinity 僅可能來自主鍵路徑(lowerFindEq; checkPk 之 isnum 接受, HEAD 行為); find 路徑之有限數值由 cvOrmFind 擔保
+    if (isnbr(v)) {
+        return !Number.isNaN(v) //±Infinity 僅可能來自主鍵路徑(lowerFindEq; checkPk 之 isnum 接受, HEAD 行為; float8 主鍵可有此值); find 路徑之有限數值由 cvOrmFind 擔保
     }
-    if (v !== null && t === 'object') {
+    if (v !== null && typeof v === 'object') {
         try {
             return !Number.isNaN(Date.prototype.getTime.call(v))
         }
@@ -40,7 +43,7 @@ let isScalar = (v) => {
 let toKnex = (v) => (v !== null && typeof v === 'object' ? new Date(Date.prototype.getTime.call(v)) : v)
 
 let chkCol = (c, D, kind) => {
-    if (typeof c !== 'string' || !reIdent.test(c)) {
+    if (!isstr(c) || !reIdent.test(c)) {
         throw new Error(`invalid ${kind}: unsupported column name at [emit]`)
     }
     let bad = D.checkColumn(c)
@@ -62,14 +65,14 @@ let apply = (b, n, D, or) => {
     }
     chkCol(n.c, D, 'find')
     if (n.t === 'cmp') {
-        if (!isScalar(n.v) || typeof n.v === 'boolean' || OPSQL[n.op] === undefined) {
+        if (!isScalar(n.v) || isbol(n.v) || OPSQL[n.op] === undefined) {
             throw new Error('invalid find: unsupported node at [emit]')
         }
         b[W('where')](n.c, OPSQL[n.op], toKnex(n.v))
         return
     }
     if (n.t === 'bool') {
-        if (typeof n.v !== 'boolean' || OPSQL[n.op] === undefined) {
+        if (!isbol(n.v) || OPSQL[n.op] === undefined) {
             throw new Error('invalid find: unsupported node at [emit]')
         }
         let r = D.boolRaw(n.c, OPSQL[n.op], n.v)

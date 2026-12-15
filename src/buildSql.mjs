@@ -7,7 +7,8 @@
 //    Object.prototype 被資料型汙染時 SQL 會靜默改變(實測), 故對 knex 產出之文字依 IR 做白名單詞法序列驗證, 不符即 throw, 不送出;
 //    建句途中 knex 拋出之任何例外亦轉為固定格式之 invalid find/order(不洩漏內部訊息). 不改動全域 Object.prototype/Array.prototype.
 import knex from 'knex'
-import { emitWhere, emitOrder, valuesOfIr } from './emitKnex.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
+import { emitWhere, emitOrder, valuesOfIr, isScalar } from './emitKnex.mjs'
 
 let ALIAS = '$t'
 let SYSCOLS = new Set(['ctid', 'tableoid', 'xmin', 'xmax', 'cmin', 'cmax'])
@@ -203,25 +204,6 @@ let expectedTokens = (ir, order) => {
     return { m, orderAt }
 }
 
-let isScalarVal = (v) => {
-    let t = typeof v
-    if (t === 'string' || t === 'boolean') {
-        return true
-    }
-    if (t === 'number') {
-        return !Number.isNaN(v) //±Infinity 僅主鍵路徑可達(float8 主鍵可有此值)
-    }
-    if (v !== null && t === 'object') {
-        try {
-            return !Number.isNaN(Date.prototype.getTime.call(v))
-        }
-        catch (err) {
-            return false
-        }
-    }
-    return false
-}
-
 //timeOf: Date 的時間值(經內建方法 call 取得, 不查屬性; 非 Date 或無效日期回 null)
 let timeOf = (v) => {
     if (v === null || typeof v !== 'object') {
@@ -246,7 +228,7 @@ export let verifySql = (text, values, head, ir, order) => {
     let bad = (m) => {
         throw stmtError(kind, m)
     }
-    if (typeof text !== 'string' || !text.startsWith(head)) {
+    if (!isstr(text) || !text.startsWith(head)) {
         bad('unexpected statement head')
     }
     if (!Array.isArray(values)) {
@@ -306,7 +288,7 @@ export let verifySql = (text, values, head, ir, order) => {
     for (let i = 0; i < wv.length; i++) {
         let x = wv[i]
         let y = values[i]
-        if (!isScalarVal(y)) {
+        if (!isScalar(y)) {
             bad('value is not a scalar')
         }
         let same = x === y
@@ -359,7 +341,7 @@ let out = (build, verb, table, ir, order) => {
         let b = build()
         let s = b.toSQL().toNative()
         let h0 = `${verb} ${TOK} as "${ALIAS}"`
-        if (typeof s.sql !== 'string' || !s.sql.startsWith(h0)) {
+        if (!isstr(s.sql) || !s.sql.startsWith(h0)) {
             throw stmtError(kind, 'unexpected statement head')
         }
         let head = `${verb} ${quoteTable(table)} as "${ALIAS}"`

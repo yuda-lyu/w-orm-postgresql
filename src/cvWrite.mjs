@@ -6,6 +6,7 @@
 // 4. ON CONFLICT之主鍵名與更新欄一律雙引號引用, 更新欄與INSERT欄單同一來源(colsOf), 且略過值為undefined之鍵
 // 5. createTable之表名須為引用後僅由雙引號識別字構成者(cvTable), 欄名/主鍵名須為識別字(isColumnName)
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
 import { cvColumn } from './cvFind.mjs'
 import { quoteTable, splitDots } from './buildSql.mjs'
 export { quoteTable }
@@ -42,7 +43,7 @@ let reBareSeg = /^[\p{L}_][\p{L}\p{M}\p{N}_$]*$/u
  * @throws {Error} 不合時拋出Error('invalid table name'), 訊息不回顯表名
  */
 export function cvTable(table) {
-    if (typeof table !== 'string' || table === '' || chkOrmStr(table) !== null) {
+    if (!isstr(table) || table === '' || chkOrmStr(table) !== null) {
         throw new Error('invalid table name')
     }
     if (!table.includes('"') && !splitDots(table).every((s) => reBareSeg.test(s) && Buffer.byteLength(s, 'utf8') <= 63)) {

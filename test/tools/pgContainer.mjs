@@ -1,6 +1,6 @@
 //測試用 PostgreSQL 容器(各 api- 測試檔共用, 同一 helper 只定義一次)
 //各測試檔須以不同 name(mocha --parallel 時各檔各起容器, 啟動時會先 docker rm -f -v 同名容器, 同名即互殺);
-//對外埠依下方 PORTS 表固定配發(本套件自管 8451-8459, 不隨機: 隨機埠於取得與綁定之間可被他程序取走而衝突), 僅綁 127.0.0.1;
+//對外埠依下方 PORTS 表固定配發(本套件自管 8451-8460, 不隨機: 隨機埠於取得與綁定之間可被他程序取走而衝突), 僅綁 127.0.0.1;
 //同機多工作區並行時以環境變數 WORM_TEST_PORT_BASE 整體平移埠段(確定性偏移, 非隨機), 容器名並帶 -<base> 後綴使各工作區互不 rm -f、互不搶埠
 import pg from 'pg'
 import { execFile } from 'child_process'
@@ -13,7 +13,7 @@ let user = 'username'
 let password = 'password'
 let db = 'worm'
 
-//PORTS, 容器名 -> 埠序號(實際埠 = base + 序號, base 預設 8451); 新增 api- 測試檔須在此登錄一行(序號 0-8, 即 8451-8459), 表外名稱 throw
+//PORTS, 容器名 -> 埠序號(實際埠 = base + 序號, base 預設 8451); 新增 api- 測試檔須在此登錄一行(序號 0-9, 即 8451-8460), 表外名稱 throw
 export let PORTS = {
     'worm-test-postgresql': 0,
     'worm-test-postgresql-find': 1,
@@ -24,9 +24,10 @@ export let PORTS = {
     'worm-test-pg66-wellformed': 6,
     'worm-test-pg-diaglog': 7,
     'worm-test-pg-clienterr': 8,
+    'worm-test-pg-returnlist': 9,
 }
 let BASE_DEFAULT = 8451
-let PORT_COUNT = 9
+let PORT_COUNT = 10
 
 let delay = (ms) => {
     return new Promise((resolve) => {
@@ -50,7 +51,7 @@ let baseOf = () => {
 //plan, 由登錄名取得實際埠與容器名(表外名稱 throw, 不退回隨機)
 let plan = (name) => {
     if (!Object.prototype.hasOwnProperty.call(PORTS, name)) {
-        throw new Error(`container name [${name}] is not registered in PORTS of test/tools/pgContainer.mjs (ports 8451-8459 are managed by this package)`)
+        throw new Error(`container name [${name}] is not registered in PORTS of test/tools/pgContainer.mjs (ports 8451-8460 are managed by this package)`)
     }
     let base = baseOf()
     return { port: base + PORTS[name], cname: base === BASE_DEFAULT ? name : `${name}-${base}` }

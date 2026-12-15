@@ -339,7 +339,7 @@ describe('createTable: sample, cl and pk arguments that cannot be read (S32, S33
             let a = mk()
             let r = await collectOp(a.w, (w) => w.createTable('tnew', 'id', v))
             assert.ok(r.has && r.rej instanceof Error)
-            assert.ok(/^obj\[.*\] is not an effective object$/.test(r.rej.message), r.rej.message)
+            assert.strictEqual(r.rej.message, 'invalid createTable: sample is not an effective object')
             assert.strictEqual(r.evs.length, 1)
             assert.strictEqual(r.evs[0].d, v, '可讀而型別不符者之event data照既有(呼叫端輸入)')
             assert.deepStrictEqual(a.Fake.calls, [])

@@ -158,3 +158,31 @@ export let runOp = async (w, run) => {
         return { rej: e, has: true, evs }
     }
 }
+
+
+/**
+ * 於Object.prototype被資料型汙染之情形下執行(令建句後之語句核對fail-closed): 以isRawInstance之getter就地改寫knex所讀之Date(同unit-sqlbuild之觸發法),
+ * 語句與條件不符, 故select、delAll、del等建句後核對語句者拒絕(invalid find: internal statement check failed (statement check)); 以含Date之條件或主鍵觸發
+ * 斷言須於本函數返回(汙染移除)之後進行: 斷言失敗時AssertionError本身會讀寫被汙染之名稱
+ *
+ * @param {Function} fn 輸入()=>Promise|any之操作
+ * @returns {Promise} 回傳fn之結果
+ */
+export let withDatePollution = async (fn) => {
+    // eslint-disable-next-line no-extend-native
+    Object.defineProperty(Object.prototype, 'isRawInstance', {
+        configurable: true,
+        get() {
+            if (this instanceof Date) {
+                this.setTime(0)
+            }
+            return undefined
+        },
+    })
+    try {
+        return await fn()
+    }
+    finally {
+        delete Object.prototype.isRawInstance
+    }
+}

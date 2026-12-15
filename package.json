@@ -1,6 +1,6 @@
 {
   "name": "w-orm-postgresql",
-  "version": "1.0.99",
+  "version": "1.0.100",
   "description": "以PostgreSQL為後端之w-orm系列資料庫操作套件",
   "main": "dist/w-orm-postgresql.umd.js",
   "dependencies": {

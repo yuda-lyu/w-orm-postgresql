@@ -65,7 +65,7 @@ describe('container cleanup: anonymous volumes are removed with the container (i
 
 
 describe('container ports: fixed table, loopback only, no random ports', function() {
-    it('should map the container name to its fixed port 8451-8459 and bind to 127.0.0.1 only', async function() {
+    it('should map the container name to its fixed port 8451-8460 and bind to 127.0.0.1 only', async function() {
         this.timeout(300000)
         let info = await startPg(ctName)
         try {
@@ -73,7 +73,7 @@ describe('container ports: fixed table, loopback only, no random ports', functio
             let base = process.env.WORM_TEST_PORT_BASE === undefined || process.env.WORM_TEST_PORT_BASE === '' ? 8451 : Number(process.env.WORM_TEST_PORT_BASE)
             let expect = base + PORTS[ctName]
             assert.strictEqual(info.port, expect)
-            assert.ok(info.port >= base && info.port <= base + 8)
+            assert.ok(info.port >= base && info.port <= base + 9)
             assert.ok(info.url.includes(`@127.0.0.1:${expect}`))
             let r = await docker(['port', cnameOf(ctName), '5432/tcp'])
             assert.strictEqual(r.stdout.trim(), `127.0.0.1:${expect}`)
@@ -83,10 +83,10 @@ describe('container ports: fixed table, loopback only, no random ports', functio
         }
     })
 
-    it('should give every registered container name a distinct port inside 8451-8459', function() {
+    it('should give every registered container name a distinct port inside 8451-8460', function() {
         let seq = Object.values(PORTS)
         assert.strictEqual(new Set(seq).size, seq.length)
-        seq.forEach((i) => assert.ok(Number.isInteger(i) && i >= 0 && i <= 8))
+        seq.forEach((i) => assert.ok(Number.isInteger(i) && i >= 0 && i <= 9))
         assert.ok(Object.keys(PORTS).includes('worm-test-postgresql'))
     })
 

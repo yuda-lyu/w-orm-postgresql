@@ -884,6 +884,11 @@ describe('cvFind / cvColumn: keys', function() {
         assert.throws(() => cvColumn('tableoid'), (e) => e.message === 'unsupported column name [tableoid]')
         assert.throws(() => cvColumn('c'.repeat(64)), (e) => e.message === 'column name is too long (> 63 bytes)')
     })
+    it('should cut the character count at 200: 200 chars still reach the 63 bytes check, 201 chars are an unsupported name', function() {
+        //MAX_KEY(欄名鍵字元數上限, 僅為防禦): 恰200字元者通過字元數檢核而止於識別字之63 bytes上限, 201字元者於字元數檢核即拒絕
+        assert.throws(() => cvColumn('a'.repeat(200)), (e) => e.message === 'column name is too long (> 63 bytes)')
+        assert.throws(() => cvColumn('a'.repeat(201)), (e) => /^unsupported column name \[/.test(e.message))
+    })
 })
 
 
@@ -1148,6 +1153,12 @@ describe('cvKey: cache keys distinguish values that JSON.stringify would merge (
         assert.notStrictEqual(kr(NaN), kr(null))
         assert.notStrictEqual(kr(Infinity), kr(-Infinity))
         assert.notStrictEqual(kr(NaN), kr(Infinity))
+    })
+    it('should tag only the numbers JSON can not represent: finite numbers keep their plain JSON form', function() {
+        assert.ok(kr(1.5).includes('"v":1.5'), kr(1.5))
+        assert.ok(kr(-7).includes('"v":-7'), kr(-7))
+        assert.ok(!kr(1.5).includes('$num'), kr(1.5))
+        assert.ok(kr(Infinity).includes('$num'), kr(Infinity)) //鑑別力前提: 非有限數值確有標記
     })
 })
 
