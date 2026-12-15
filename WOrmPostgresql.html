@@ -94,7 +94,7 @@
 選項容器本身不可讀者名稱為容器名(invalid opt|option)。複製之後讀取複本所拋者(如原型上之存取器)不在此列，本套件只讀自有可列舉屬性，原型上之id視為缺主鍵。error事件之data：入口階段(選項與資料之讀取、判定與複製)之拒絕為null，其後之整批拒絕(如invalid id)與逐筆失敗不變。
 例外：opt.logDetail與opt.funLog由wsemi之getDiag處置(診斷出口永不失敗)；find之不可讀由wsemi之cvOrmFind以其固定詞彙處置。
 主鍵恆不補值(本套件無autoGenPk)：未帶或給了而無效者(包裝物件、物件、陣列、Symbol、BigInt、NaN、無效Date等)一律拒絕，number、boolean、真Date為型別化主鍵欄位之有效值並原樣交給驅動(布林於WHERE為IS TRUE/IS FALSE字面值，其餘為綁定參數)。
-診斷輸出與遮罩(w-orm系列規則，由wsemi之getDiag單一擁有，本套件只宣告秘密來源與呼叫點，規格見R-DIAG-01)：本套件會寫console之情形有二：change與error事件之訂閱函數拋錯(拋錯被吞下，不影響操作之結果與時機)；操作所用之連線於建立後被後端或網路非同步中斷(label為'client error')。
+診斷輸出與遮罩(w-orm系列規則，由wsemi之getDiag單一擁有，本套件只宣告秘密來源與呼叫點，規格見R-DIAG-01)：本套件會寫console之情形有三：change與error事件之訂閱函數拋錯(拋錯被吞下，不影響操作之結果與時機)；操作所用之連線於建立後被後端或網路非同步中斷(label為'client error')；寫入類操作(createTable、insert、insertBulk、save、del、delAll)已定案之後關閉連線失敗(label為'client end failed'，該次操作不reject)。
 後者原為未捕捉例外(驅動於連線無進行中語句時發出之'error'事件無人監聽)，使行程終止並把後端錯誤原文印到stderr；現各連線建立即掛監聽，吸收該事件並輸出安全摘要(不含錯誤原文)，不再終止行程，該次操作以既有之失敗通道回報(驅動令進行中與其後之語句reject：整批reject、save預讀reject、del逐筆回ok:0與err)，不新增事件或回傳形狀。
 預設只輸出固定標籤與不含個資之摘要(如console.log('change handler threw', { mode: 'insert', errType: 'Error' })、console.log('client error', { mode: 'select', errType: 'DatabaseError', errCode: '57P01' }))，不含資料值、id、使用者識別、後端錯誤原文與連線憑證；
 opt.logDetail為true時輸出訂閱函數拋出之值或連線中斷之錯誤經遮罩後的副本(console.log(label, 細節))，opt.funLog為函數時改交由它收(label, safe, detail)而不寫console；副本之形態(Error、Map/Set、二進位、函數、存取器等之表示)見wsemi之getDiag。
@@ -109,7 +109,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line83">line 83</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line74">line 74</a>
     </li></ul></dd>
     
 
@@ -616,15 +616,21 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
 註: pk未給時採建構時之opt.pk。因insert與save倚賴主鍵之唯一約束達成原子性，
 若給予與opt.pk不同之欄位，將建出其餘函數無法正確操作之資料表，故一般應留空或給予相同值。
 表名、主鍵名與數據物件之鍵於送出任何語句之前先檢核：鍵與pk須為識別字，表名須為一般名稱、schema.table或完整雙引號名稱，
-不合者以Error('invalid createTable: ...')整批reject(訊息不回顯值；數據物件本身不是有效物件者例外，既有訊息為obj[&lt;該值&gt;] is not an effective object)；表名與欄名一律加雙引號，故區分大小寫
+不合者以Error('invalid createTable: ...')整批reject(訊息一律為固定詞彙、不回顯值；數據物件本身不是有效物件者為invalid createTable: sample is not an effective object，無效Date為invalid createTable: invalid date value at [&lt;欄位索引&gt;])；表名與欄名一律加雙引號，故區分大小寫
 (如{userName:1}建出欄userName，與insert、save、select所用之引用一致，不折為小寫)。DDL以extended協定送出，不可堆疊第二語句。
-cl、pk引數或數據物件讀取即拋錯(已撤銷之Proxy等，含數據物件之成員為拋錯之存取器、陣列之[0]為拋錯之存取器)者：發1次error事件(data為null)後reject Error('invalid cl|pk|sample: must be a readable value')(不轉出拋出者之文字)，不連線。</p></li></ul></dd>
+cl、pk引數或數據物件讀取即拋錯(已撤銷之Proxy等，含數據物件之成員為拋錯之存取器、陣列之[0]為拋錯之存取器)者：發1次error事件(data為null)後reject Error('invalid cl|pk|sample: must be a readable value')(不轉出拋出者之文字)，不連線。</p>
+<p>欄位型別依樣本值之JS型別推定：整數在int32內為INTEGER，逾int32而在int64內(開區間，不含±2^63)為BIGINT，逾int64(含±2^63)、±Infinity、NaN與非整數為DOUBLE PRECISION；
+真Date(含子類別、帶自有屬性、null原型、跨realm者，不呼叫其任何方法)為TIMESTAMPTZ，無效Date於送出任何語句之前以Error('invalid createTable: invalid date value at [&lt;欄位索引&gt;]')拒絕；
+字串形如YYYY-MM-DDTHH:mm:ss(可有小數秒與尾綴Z)且為實際存在之時刻者為TIMESTAMPTZ，其餘字串(含帶+08:00偏移、僅日期、不存在之日期時間如2026-02-30T10:00:00Z)為TEXT；
+布林為BOOLEAN，null為TEXT，物件、陣列與其餘為JSONB。數字字串屬字串而為TEXT。
+BIGINT欄經驅動(pg)讀回為字串(JS數值無法安全表示64位元整數)，如寫入3000000000讀回'3000000000'，呼叫端須自行轉換。
+DDL已成功後關閉連線失敗者不reject(資料表已建立，呼叫端據reject會誤判為未建立)，仍resolve {ok:1}，失敗改走診斷輸出(標籤client end failed)；DDL失敗者照舊reject。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line785">line 785</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line821">line 821</a>
     </li></ul></dd>
     
 
@@ -876,13 +882,14 @@ cl、pk引數或數據物件讀取即拋錯(已撤銷之Proxy等，含數據物�
 判斷某筆是否真的被刪除一律以nDeleted為準。
 未帶有效主鍵值(含主鍵字串含孤立代理字元或NUL)者為該筆之輸入問題，回ok:0與err(invalid id: &lt;原因&gt; at [data[<k>].&lt;主鍵名&gt;]，固定詞彙、不回顯值)且不送查詢，不中斷其餘筆數，
 以此與[主鍵未命中]之ok:1區辨。
-data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不送任何查詢。</p></li></ul></dd>
+data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不送任何查詢。
+各筆語句皆已定案且整批未失敗後關閉連線失敗者不reject(逐筆結果已確定，其中成功者已刪除)，仍resolve逐筆結果並發change事件，失敗改走診斷輸出(標籤client end failed)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1941">line 1941</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1997">line 1997</a>
     </li></ul></dd>
     
 
@@ -1058,13 +1065,14 @@ null僅可用於欄位等值、$eq、$ne。白名單外之運算子($not $nor $r
 限制: 視圖輸出欄若取名同系統欄名亦被拒；欄名上限63 bytes以UTF-8計，須為UTF8伺服器編碼；支援PostgreSQL 12以上。</li>
 </ol>
 <p>n與nDeleted皆為實際刪除筆數，不取全表筆數。條件無命中時回{n:0,nDeleted:0,ok:1}，不視為錯誤。
-檢核錯誤以Error物件reject；資料庫錯誤以錯誤訊息字串reject(既有行為)。</p></li></ul></dd>
+檢核錯誤以Error物件reject；資料庫錯誤以錯誤訊息字串reject(既有行為)。
+刪除語句已成功後關閉連線失敗者不reject(資料已刪除)，仍resolve {n,nDeleted,ok}並發change事件，失敗改走診斷輸出(標籤client end failed)；語句失敗者照舊reject。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line2135">line 2135</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line2193">line 2193</a>
     </li></ul></dd>
     
 
@@ -1248,13 +1256,25 @@ data、option或option.returnList讀取即拋錯(已撤銷之Proxy等，含optio
 <p>option.returnList為true時改回傳與輸入等長且保序之逐筆陣列，令呼叫端得知[是哪幾筆]為新數據，
 而非僅知[有幾筆]。各元素之n恆為1、ok恆為1，因insert之任何錯誤皆屬整批性錯誤而reject，
 故逐筆元素不出現ok:0與err；同批含重複主鍵者以首次出現者之nInserted為1，其餘為0。
-兩種取值下之不變式為陣列長度等於輸入筆數，且nInserted為1者之筆數等於聚合模式之nInserted。</p></li></ul></dd>
+兩種取值下之不變式為陣列長度等於輸入筆數，且nInserted為1者之筆數等於聚合模式之nInserted。
+逐筆結果以資料庫之判定為準，不於JS端比對或模擬其型別轉換(寫法不同而指到同一列者，如TIMESTAMPTZ之不同時區寫法、INTEGER之'01'與1、UUID之大小寫，只有首筆為已插入；
+主鍵欄之型別修飾致儲存值與輸入不同者，如NUMERIC(p,s)、TIMESTAMPTZ(p)、extra_float_digits=0之DOUBLE PRECISION，以及改寫主鍵之BEFORE觸發器，亦同)：
+各批之語句與returnList為false者逐字相同(不附RETURNING)，該批之實際插入筆數等於該批筆數(全部插入)或為0(全部未插入)時由筆數判定，不多送任何語句；
+任一批為部分插入、部分略過時，單看筆數無從知道是哪幾筆：立即ROLLBACK整個交易(其後之批不再送出)，開新交易，依輸入序對每筆輸入各送一個單列INSERT ... ON CONFLICT DO NOTHING，
+以各句之rowCount(1為插入、0為略過)為該筆結果，全部成功才COMMIT，結果與筆數皆取自實際提交之那個交易。故行為上須知：
+(1)含混合批之呼叫其語句數為(混合批之前各批數)+1批+輸入筆數，與輸入筆數同階，輸入量大且常見混合者之代價高於一句多列(全部插入或全部未插入者語句數不變)；
+(2)第一次交易中之BEFORE ROW觸發器、序列(nextval)之耗用已發生而不隨ROLLBACK復原(列級觸發器於ROLLBACK之前已執行過，其對外之副作用須自行冪等)，語句級觸發器之觸發次數隨語句數而變(混合時每筆一次)；
+(3)重做於獨立之新交易，與第一次交易之間他連線可能已改變資料，故最終結果對應實際提交之交易，不保證等於第一次交易之筆數。
+任何失敗(驅動拋錯、驅動回傳之筆數不可用)皆發生於COMMIT之前，ROLLBACK後整批reject(筆數不可用者為Error('invalid insert: can not match the inserted rows to the input')，不回顯輸入)，不留下寫入；
+COMMIT成功之後逐筆結果已算定，不再有會拋錯之運算或語句；其後連線關閉失敗不reject(見下)。單列有值鍵數逾65535者於送出前拒絕(invalid insert: too many columns)。returnList為false者語句、結果與效能不變。
+提交成功後關閉連線失敗者不reject：資料庫已提交，呼叫端據reject會誤判為未寫入，故改走診斷輸出(標籤client end failed，摘要只含操作別與錯誤類別與SQLSTATE，細節經遮罩)，
+呼叫端仍得本次之結果並收到change事件；提交前之失敗仍reject。COMMIT之確認訊息於傳輸中遺失(伺服端已提交而客戶端未收到)為無從消除之固有限制，其現象為COMMIT那一句reject。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1199">line 1199</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1248">line 1248</a>
     </li></ul></dd>
     
 
@@ -1544,13 +1564,14 @@ n為輸入筆數，nInserted為實際插入筆數且成功時恆等於n。
 因主鍵得承載業務語義，未帶有效主鍵值時不自動補值，一律以reject回報，
 且主鍵檢查於任何寫入之前一次完成，故整批reject時同批之有效筆數亦不會被寫入。
 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名含孤立代理字元者，同樣於連線之前整批reject(訊息格式同insert)。
-data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。</p></li></ul></dd>
+data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
+COMMIT成功後關閉連線失敗者不reject(資料庫已提交)，仍resolve本次之結果並發change事件，失敗改走診斷輸出(標籤client end failed)；提交前之失敗仍reject。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1352">line 1352</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1404">line 1404</a>
     </li></ul></dd>
     
 
@@ -1719,13 +1740,14 @@ nInserted與nModified恆同時出現，無對應行為時填0。
 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名(含巢狀、陣列元素)含孤立代理字元、寫入之頂層鍵含NUL者，於連線之前檢出，
 該筆回ok:0(n為1、nInserted與nModified為0，沿用save逐筆失敗之既有形狀)與err(invalid id|data: &lt;原因&gt; at [data[<k>]...]，固定詞彙、不回顯值)且不送查詢，
 同批其他筆照常，每筆失敗發1次error事件。
-data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋錯之存取器、資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.autoInsert: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。</p></li></ul></dd>
+data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋錯之存取器、資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.autoInsert: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
+各筆語句皆已定案且整批未失敗後關閉連線失敗者不reject(逐筆結果已確定，其中成功者已寫入)，仍resolve逐筆結果並發change事件，失敗改走診斷輸出(標籤client end failed)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1491">line 1491</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1545">line 1545</a>
     </li></ul></dd>
     
 
@@ -2025,14 +2047,14 @@ JSON取值鍵(js-&gt;&gt;k)與轉型鍵(v::text)、undefined、bigint、Buffer�
 需明確表達時可用可攜寫法: 排除NULL為{$and:[{f:{$ne:null}},{f:{$ne:x}}]}，含NULL為{$or:[{f:null},{f:{$ne:x}}]}。</li>
 <li>字串值一律為字面值(綁定參數)，首尾皆$之字串亦然，於所有比較運算子(等值、$eq、$ne、$gt $gte $lt $lte、$in、$nin)皆不具欄引用義，與表名無關。
 order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同文法(僅識別字，不接受JSON取值鍵-&gt;、-&gt;&gt;與::轉型鍵)。
-詳見README〈條件(find)白名單〉與CLAUDE_rulebook.md〈條件(find)之支援範圍〉。</li>
+詳見README〈條件(find)白名單〉與sgud/rule/rulebook.md〈條件(find)之支援範圍〉。</li>
 </ol></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line930">line 930</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line967">line 967</a>
     </li></ul></dd>
     
 
@@ -2254,7 +2276,7 @@ order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1052">line 1052</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1089">line 1089</a>
     </li></ul></dd>
     
 
@@ -2417,7 +2439,7 @@ order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 13 2026 15:33:04 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 15 2026 12:11:45 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
