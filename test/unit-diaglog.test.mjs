@@ -89,6 +89,9 @@ describe('wsemi共用語料之接線(D5): wire子集 x 本套件之真實呼叫�
         A07: 'n/a(本套件不用genDiagFunLog)',
         A11: 'n/a(本套件不用genDiagFunLog)',
         U22: 'n/a(本套件以urls宣告秘密來源, 不用conns)',
+        //wsemi 1.9.116新增之案R28: 共用連線資源於副本內換為[Object]屬maskDiagErr之值形態行為(不靠宣告選項), 本套件之reject一律經diag.err、funLog之detail經遮罩拷貝故適用;
+        //pg自身不把連線物件掛在錯誤上(每次操作各建Client), 此案驗的是接線: 使用端程式(pg.types之解析器等)可於驅動呼叫內拋出任意錯誤
+        R28: 'detail+reject',
     }
     let byId = (id) => dc.cases.find((c) => c.id === id)
     let ctxOf = () => dc.mkCtx({ util: true })
@@ -261,6 +264,31 @@ describe('wsemi共用語料之接線(D5): wire子集 x 本套件之真實呼叫�
         let w2 = build(fakeOf(), { funLog: (...a) => got.push(a) }, { url: urlOfCtx(ctx) })
         await fire(w2, value)
         assert.strictEqual(c.expect.check({ e: value, r: r.rej, c: got[0][2] }, ctx), true)
+    })
+
+    it('R28(adapt) 錯誤持有共用之連線資源(agent、socket、http2之Session、undici分派器), 驅動各接縫(new、connect、query、end)之reject皆為副本且該等為[Object], 期望同語料; error事件為遮罩後訊息', async function() {
+        let c = byId('R28')
+        let seams = [
+            ['new', (v) => ({ nw: () => v })],
+            ['connect', (v) => ({ conn: () => v })],
+            ['query', (v) => ({ query: () => ({ throws: v }) })],
+            ['end', (v) => ({ end: () => v })],
+        ]
+        for (let [seam, spec] of seams) {
+            let ctx = ctxOf()
+            let value = c.make(ctx)
+            //前提: 未經遮罩之原值不符語料期望(本案有鑑別力)
+            assert.notStrictEqual(dc.verify(c, value, ctx), null, seam)
+            let r = await runOp(build(fakeOf(spec(value)), {}, { url: urlOfCtx(ctx) }), (w) => w.select({}))
+            assert.ok(r.has, `${seam} 應reject`)
+            assert.notStrictEqual(r.rej, value, seam)
+            assert.strictEqual(dc.verify(c, r.rej, ctx), null, seam)
+            //error事件之訊息(有發出者)為遮罩後字串; new與end兩接縫依既有行為不發事件
+            assert.ok(r.evs.every((x) => x.e === 'failed ***'), `${seam} ${JSON.stringify(r.evs)}`)
+            if (seam === 'connect' || seam === 'query') {
+                assert.strictEqual(r.evs.length, 1, seam)
+            }
+        }
     })
 
 })
