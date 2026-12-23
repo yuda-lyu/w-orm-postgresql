@@ -1,12 +1,12 @@
 {
   "name": "w-orm-postgresql",
-  "version": "1.0.107",
+  "version": "1.0.108",
   "description": "以PostgreSQL為後端之w-orm系列資料庫操作套件",
   "main": "dist/w-orm-postgresql.umd.js",
   "dependencies": {
     "knex": "3.3.0",
     "pg": "^8.23.1",
-    "wsemi": "^1.9.124"
+    "wsemi": "^1.9.125"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.42"

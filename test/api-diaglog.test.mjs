@@ -101,6 +101,7 @@ let plain = (v) => JSON.parse(JSON.stringify(v))
 describe('diaglog', function() {
 
     before(async function() {
+        this.timeout(600000) //須大於startPg之等待上限(約360秒), 否則整機忙碌時先由mocha中止, 看不出原因亦留下容器
         ct = await startPg(ctName)
         admin = await connectPg(ct)
         await admin.query('DROP TABLE IF EXISTS tdiag_c')
