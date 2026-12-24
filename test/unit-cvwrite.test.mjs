@@ -4,7 +4,7 @@ import { genInsert, cvColumns, quoteTable, quoteKey, isColumnName, cvTable, genC
 
 
 //genInsert/cvColumns/genConflict/cvTable/isColumnName/quoteTable 之純函數測試(不連線, 不需 docker).
-//規格句見 CLAUDE_rulebook.md 開頭: W1 物件值以 JSON 原樣寫入(全為綁定參數, 不被當成子查詢); W2 UPDATE 之資料鍵須為識別字;
+//規格句見 sgud/rule/rulebook.md 開頭: W1 物件值以 JSON 原樣寫入(全為綁定參數, 不被當成子查詢); W2 UPDATE 之資料鍵須為識別字;
 //W4 createTable 之表名/欄名/pk 檢核與引用; W5 ON CONFLICT 之欄名引用與略過 undefined; W7 INSERT 資料鍵含 NUL/孤立代理字元之檢核錯誤
 //mongo-sql 已移除: 原「與 mongo-sql 輸出逐字差分」之案改為手寫之預期 SQL 字串與值陣列(依 R7 之輸出格式推導)
 

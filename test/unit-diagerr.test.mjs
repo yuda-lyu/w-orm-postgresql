@@ -1,6 +1,7 @@
 import util from 'util'
 import assert from 'assert'
 import { USER, PW, urlOf, leakErr, fakeOf, build, runOp, withDatePollution } from './tools/fakePg.mjs'
+import { startFakePg, buildReal, okAct } from './tools/fakePgServer.mjs'
 import { collectOp } from './tools/readableInputs.mjs'
 
 
@@ -46,7 +47,7 @@ let isLeakMasked = (v, orig, msg = '') => {
     noLeak(v, msg)
 }
 
-//isLeakMaskedStr, 字串形態(createTable與delAll之資料庫錯誤以訊息字串reject)
+//isLeakMaskedStr, 字串形態(save與del逐筆結果之err)
 let isLeakMaskedStr = (v, msg = '') => {
     assert.strictEqual(typeof v, 'string', msg)
     assert.ok(v.indexOf('***') >= 0 && v.indexOf(`for user "${USER}"`) >= 0, `${msg} ${v}`)
@@ -57,15 +58,16 @@ let isLeakMaskedStr = (v, msg = '') => {
 describe('F1 pgClient: new pg.Client之同步拋出(驅動解析連線字串)為外來值', function() {
 
     for (let [name, run] of OPS) {
-        it(`[${name}] 含憑證者reject遮罩副本、無error事件(沿用既有: 建構失敗不發事件); 無憑證者原物件`, async function() {
+        it(`[${name}] 含憑證者reject遮罩副本、無憑證者reject原物件, 皆先發恰一次error事件(與連線失敗同一通道)`, async function() {
             let orig = leakErr()
             let r = await runOp(build(fakeOf({ nw: () => orig })), run)
             assert.ok(r.has, 'should reject')
             isLeakMasked(r.rej, orig, name)
-            assert.deepStrictEqual(r.evs, [], '建構失敗不發error事件(同修改前)')
+            assert.deepStrictEqual(r.evs, [{ m: name, e: r.rej.message }], '恰一次, 訊息同reject之遮罩副本')
             let plain = new TypeError('Invalid URL')
             let r2 = await runOp(build(fakeOf({ nw: () => plain })), run)
             assert.strictEqual(r2.rej, plain, `${name} 無憑證者須為原物件`)
+            assert.deepStrictEqual(r2.evs, [{ m: name, e: 'Invalid URL' }])
         })
     }
 
@@ -101,8 +103,8 @@ describe('F2 pgConnect: client.connect()之reject為外來值', function() {
 
 describe('F3 pgRun: client.query()之reject為外來值', function() {
 
-    //首個非交易語句reject: createTable與delAll之資料庫錯誤以訊息字串reject, del為逐筆結果之err(resolve), 其餘為Error物件
-    let shapes = { createTable: 'str', select: 'err', selectByPk: 'err', insert: 'err', insertBulk: 'err', save: 'err', del: 'row', delAll: 'str' }
+    //首個非交易語句reject: del為逐筆結果之err(resolve), 其餘皆以Error物件reject
+    let shapes = { createTable: 'err', select: 'err', selectByPk: 'err', insert: 'err', insertBulk: 'err', save: 'err', del: 'row', delAll: 'err' }
 
     for (let [name, run] of OPS) {
         it(`[${name}] 首個語句reject含憑證之錯誤(${shapes[name]}): 對外值與error事件皆遮罩`, async function() {
@@ -118,14 +120,9 @@ describe('F3 pgRun: client.query()之reject為外來值', function() {
                 return
             }
             assert.ok(r.has, 'should reject')
-            if (shapes[name] === 'str') {
-                isLeakMaskedStr(r.rej, name)
-            }
-            else {
-                isLeakMasked(r.rej, orig, name)
-            }
+            isLeakMasked(r.rej, orig, name)
             assert.strictEqual(r.evs.length, 1)
-            assert.strictEqual(typeof r.evs[0].e, 'string')
+            assert.strictEqual(r.evs[0].e, r.rej.message, '事件之訊息為字串且與reject同源')
             noLeak(r.evs[0].e, `${name} 事件`)
             assert.ok(r.evs[0].e.indexOf('***') >= 0, r.evs[0].e)
         })
@@ -195,23 +192,15 @@ describe('F3 pgRun: client.query()之reject為外來值', function() {
 
 describe('F4 pgEnd: client.end()之reject為外來值', function() {
 
-    //讀取類(select、selectByPk): 與修改前一樣, 關閉失敗以遮罩副本reject; 寫入類(createTable、insert、insertBulk、save、del、delAll)於寫入完成之後之關閉失敗不reject,
-    //改送診斷(第1個站點外之diag出口, 摘要與遮罩見unit-end-after-write E1), 寫入未完成(失敗之呼叫)之關閉失敗維持reject(見unit-end-after-write E2)
-    for (let [name, run] of OPS.filter(([name]) => name === 'select' || name === 'selectByPk')) {
-        it(`[${name}] finally中end()reject含憑證之錯誤: reject為遮罩副本(與修改前一樣以其取代結果)`, async function() {
-            let orig = leakErr()
-            let r = await runOp(build(fakeOf({ end: () => orig })), run)
-            assert.ok(r.has, `${name} end失敗須reject`)
-            isLeakMasked(r.rej, orig, name)
-        })
-    }
-
-    for (let [name, run] of OPS.filter(([name]) => name !== 'select' && name !== 'selectByPk')) {
-        it(`[${name}] 寫入完成後end()reject含憑證之錯誤: 呼叫不reject(診斷經單一出口, 憑證遮罩, 見unit-end-after-write)`, async function() {
+    //八個函數皆同: 操作成功後之關閉失敗不reject, 改送診斷(摘要與結果之比對見unit-end-after-write E1、E3); 操作失敗者以原錯誤reject(見unit-end-after-write E2)
+    for (let [name, run] of OPS) {
+        it(`[${name}] 操作完成後end()reject含憑證之錯誤: 呼叫不reject(診斷經單一出口, 憑證遮罩, 見unit-end-after-write)`, async function() {
             let got = []
             let r = await runOp(build(fakeOf({ end: () => leakErr() }), { funLog: (...a) => got.push(a) }), run)
-            assert.ok(!r.has, `${name} 寫入完成後end失敗不得reject`)
+            assert.ok(!r.has, `${name} 操作完成後end失敗不得reject`)
             assert.strictEqual(got.length, 1)
+            assert.strictEqual(got[0][0], 'client end failed')
+            assert.ok(textOf(got[0][2]).indexOf('***') >= 0, textOf(got[0][2]).slice(0, 200))
             noLeak(got, name)
         })
     }
@@ -371,6 +360,123 @@ describe('O 本套件自身以固定詞彙組成之錯誤不經遮罩(D3-b): 密
         let { default: maskDiagErr } = await import('wsemi/src/maskDiagErr.mjs')
         let { default: getDiagSecrets } = await import('wsemi/src/getDiagSecrets.mjs')
         assert.strictEqual(maskDiagErr('invalid id: x', getDiagSecrets({ password: 'invalid' })), '*** id: x')
+    })
+
+})
+
+
+describe('F7 the message of a failure is always a non-empty string, whatever the driver throws', function() {
+
+    //[拋出值, 期望之訊息]
+    let agg = () => Object.assign(new AggregateError([new Error('connect ECONNREFUSED ::1:5432'), new Error('connect ECONNREFUSED 127.0.0.1:5432')], ''), { code: 'ECONNREFUSED' })
+    let table = [
+        ['an Error', () => new Error('plain'), 'plain'],
+        ['a string', () => 'boom', 'boom'],
+        ['an Error without a message', () => new Error(''), 'unknown error'],
+        ['null', () => null, 'unknown error'],
+        ['undefined', () => undefined, 'unknown error'],
+        ['an object whose message is a number', () => ({ message: 1 }), '1'],
+        ['an AggregateError without a message', agg, 'connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432'],
+        ['an AggregateError without any message', () => new AggregateError([new Error('')], ''), 'unknown error'],
+        ['an AggregateError with a message', () => new AggregateError([new Error('one'), new Error('two')], 'top'), 'top'],
+        ['an Error with a cause', () => new Error('top', { cause: new Error('root') }), 'top'],
+    ]
+    let rowPaths = [
+        ['save (INSERT)', (w) => w.save({ id: 'a', v: 1 }), {}],
+        ['save (UPDATE)', (w) => w.save({ id: 'a', v: 1 }, { autoInsert: false }), { rows: [{ id: 'a', v: 0 }], rowCount: 1 }],
+        ['del', (w) => w.del({ id: 'a' }), {}],
+    ]
+    for (let [label, mk, want] of table) {
+        it(`${label}: err of the row and the message of the error event are '${want}'; a rejected call keeps the thrown value`, async function() {
+            for (let [name, run, pre] of rowPaths) {
+                let r = await runOp(build(fakeOf({ query: (t) => (isSelect(t) ? { rows: [], rowCount: 0, ...pre } : { throws: mk() }) })), run)
+                assert.ok(!r.has, name)
+                assert.strictEqual(r.ok[0].ok, 0, name)
+                assert.strictEqual(r.ok[0].err, want, name)
+                assert.deepStrictEqual(r.evs, [{ m: name.split(' ')[0], e: want }], name)
+            }
+            //整批性失敗: reject之值不變, 事件之訊息為字串
+            for (let [name, run] of OPS) {
+                let v = mk()
+                let r = await runOp(build(fakeOf({ conn: () => v })), run)
+                assert.ok(r.has, name)
+                assert.strictEqual(r.rej, v, name)
+                assert.deepStrictEqual(r.evs, [{ m: name, e: want }], name)
+            }
+        })
+    }
+
+    it('the fallback wording is not masked: the password is exactly one of its words', async function() {
+        for (let pw of ['error', 'unknown', 'unknown error']) {
+            let r = await runOp(build(fakeOf({ query: (t) => (isSelect(t) ? undefined : { throws: new Error('') }) }), {}, { pw }), OPS[5][1])
+            assert.strictEqual(r.ok[0].err, 'unknown error', pw)
+            assert.strictEqual(r.evs[0].e, 'unknown error', pw)
+        }
+    })
+
+    it('a refused connection of localhost (an AggregateError without a message): the original object with its code and errors is rejected', async function() {
+        let e = agg()
+        let r = await runOp(build(fakeOf({ conn: () => e })), OPS[1][1])
+        assert.strictEqual(r.rej, e)
+        assert.strictEqual(r.rej.code, 'ECONNREFUSED')
+        assert.strictEqual(r.rej.errors.length, 2)
+    })
+
+})
+
+
+describe('F8 a statement that the driver did not send is a failure (real driver: a value whose toPostgres throws a falsy value makes the driver resolve undefined)', function() {
+
+    let rec = (x) => ({
+        id: 'a',
+        v: {
+            toPostgres() {
+                throw x
+            },
+        },
+    })
+    let MSG = 'query returned no result'
+    let isWrite = (s) => /^(insert|update)/i.test(s)
+    let hasRow = (s) => (/^select/i.test(s) ? { rows: [{ id: 'a', v: 'old' }] } : okAct(s))
+
+    //go, 以真驅動對假伺服器執行一次, 回傳結果與伺服器所收之語句
+    let go = async (act, run) => {
+        let s = await startFakePg({ act })
+        try {
+            let { w } = buildReal(s.urlOf())
+            return { ...(await runOp(w, run)), sqls: s.sqls }
+        }
+        finally {
+            await s.close()
+        }
+    }
+
+    for (let [label, x, want] of [['undefined', undefined, MSG], ['null', null, MSG], ['an empty string', '', MSG], ['an Error (control)', new Error('boom'), 'boom']]) {
+        it(`${label}: save gives ok:0 on both paths, insert and insertBulk reject and roll back`, async function() {
+            for (let [act, option] of [[okAct, {}], [hasRow, { autoInsert: false }]]) {
+                let r = await go(act, (w) => w.save(rec(x), option))
+                assert.ok(!r.has)
+                assert.deepStrictEqual(r.ok, [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: want }])
+                assert.deepStrictEqual(r.evs, [{ m: 'save', e: want }])
+                assert.ok(!r.sqls.some(isWrite), r.sqls.join())
+            }
+            for (let [mode, run] of [
+                ['insert', (w) => w.insert(rec(x))],
+                ['insert', (w) => w.insert(rec(x), { returnList: true })],
+                ['insertBulk', (w) => w.insertBulk(rec(x))],
+            ]) {
+                let r = await go(okAct, run)
+                assert.ok(r.has, mode)
+                assert.strictEqual(r.rej.message, want)
+                assert.deepStrictEqual(r.evs, [{ m: mode, e: want }])
+                assert.deepStrictEqual(r.sqls, ['BEGIN', 'ROLLBACK'], mode)
+            }
+        })
+    }
+
+    it('the wording is not masked (the password is one of its words)', async function() {
+        let r = await runOp(build(fakeOf({ query: (t) => (isSelect(t) ? undefined : null) }), {}, { pw: 'result' }), OPS[5][1])
+        assert.strictEqual(r.ok[0].err, MSG)
     })
 
 })

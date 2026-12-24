@@ -642,9 +642,9 @@ describe('diaglog', function() {
             }
         })
 
-        it('真後端回顯憑證: delAll與createTable(資料庫錯誤以訊息字串reject)為遮罩後之字串', async function() {
+        it('真後端回顯憑證: delAll與createTable同以遮罩副本(DatabaseError, code保留)reject', async function() {
             let r = await go(mk('tdiag_i'), (x) => x.delAll({ value: 'password' }))
-            assert.strictEqual(r.rej, MSG)
+            isMaskedPgErr(r.rej, 'delAll')
             assert.deepStrictEqual(r.evs, [['delAll', MSG]])
 
             //表名恰為密碼: 第二次建表之「already exists」回顯表名
@@ -652,7 +652,9 @@ describe('diaglog', function() {
             let r1 = await go(w, (x) => x.createTable('password', 'id', { id: 'x' }))
             assert.deepStrictEqual(r1.ok, { ok: 1 })
             let r2 = await go(w, (x) => x.createTable('password', 'id', { id: 'x' }))
-            assert.strictEqual(r2.rej, 'relation "***" already exists')
+            assert.ok(r2.rej instanceof pg.DatabaseError, seen(r2.rej).slice(0, 200))
+            assert.strictEqual(r2.rej.message, 'relation "***" already exists')
+            assert.strictEqual(r2.rej.code, '42P07')
             assert.deepStrictEqual(r2.evs, [['createTable', 'relation "***" already exists']])
             await admin.query('DROP TABLE IF EXISTS "password"')
         })

@@ -3,13 +3,13 @@ import assert from 'assert'
 import fs from 'fs'
 import vm from 'vm'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
-import { cvFind, cvOrder, cvKey, cvColumn } from '../src/cvFind.mjs'
+import { cvFind, cvOrder, cvKey, cvColumn, isDateValue, isBufferValue } from '../src/cvFind.mjs'
 import { buildSelect, buildDelete } from '../src/buildSql.mjs'
 import lowerFindEq from 'wsemi/src/lowerFindEq.mjs'
 
 
 //cvFind/cvOrder/cvKey/cvColumn 與 wsemi chkOrmStr(主鍵、表名、資料鍵之良構判定,第 66 項起取代本模組私有之 isCleanStr)之純函數測試(不連線, 不需 docker).
-//規格句見 CLAUDE_rulebook.md 開頭(S1–S14)與 tmp/brief-tests.md 之行為變更:
+//規格句見 sgud/rule/rulebook.md 開頭(S1–S14)與 tmp/brief-tests.md 之行為變更:
 //  S2 不支援之運算子與無法轉譯之值必須 reject  S3 空清單與 undefined 不得成為恆真
 //  S4 受支援語意不變(預期 SQL 與 values 皆依 SQL 語意手寫, 不取自被測碼)
 //  S5 訊息格式 invalid find: <原因> at [<路徑>]  S7 order  S8 快取鍵  S12 布林 $ne 三值
@@ -691,6 +691,60 @@ describe('cvFind: unsupported or untranslatable finds throw (S2 S3 S5)', functio
         assert.ok(e2 && !/[\u0000-\u001f]/.test(e2), JSON.stringify(e2))
         let e3 = msgOf(() => cvFind({ ['$' + 'k'.repeat(1000000)]: 1 }))
         assert.ok(e3 && e3.length < 400)
+    })
+    it('should clean C1, direction, line separator and zero-width characters the same way in find and order messages', function() {
+        for (let c of [0x85, 0x202e, 0x2028, 0x200b, 0xfeff, 0x0a, 0x7f]) {
+            let k = `a${String.fromCharCode(c)}b`
+            let e1 = msgOf(() => cvFind({ [k]: 1 }))
+            let e2 = msgOf(() => cvOrder({ [k]: 'asc' }))
+            for (let e of [e1, e2]) {
+                assert.ok(e.includes('a?b') && !e.includes(String.fromCharCode(c)), `U+${c.toString(16)} ${JSON.stringify(e)}`)
+            }
+        }
+    })
+})
+
+
+describe('isDateValue and isBufferValue: judged by the internal slot, never by calling into the value', function() {
+    let rv = Proxy.revocable({}, {})
+    rv.revoke()
+    class MyDate extends Date {}
+    let called = 0
+    let own = Object.assign(new Date(0), {
+        valueOf() {
+            called++
+            return 1
+        },
+        toISOString() {
+            called++
+            return 'x'
+        },
+    })
+    it('isDateValue', function() {
+        let yes = { date: new Date(0), invalid: new Date(NaN), sub: new MyDate(0), own, nullProto: Object.setPrototypeOf(new Date(0), null), cross: vm.runInNewContext('new Date(0)') }
+        let no = {
+            proxy: new Proxy(new Date(0), {}),
+            revoked: rv.proxy,
+            tag: { [Symbol.toStringTag]: 'Date' },
+            tagThrows: {
+                get [Symbol.toStringTag]() {
+                    throw new Error('x')
+                }
+            },
+            inherits: Object.create(Date.prototype),
+            iso: '2020-01-01',
+            num: 5,
+            null: null,
+            undef: undefined,
+        }
+        Object.entries(yes).forEach(([k, v]) => assert.strictEqual(isDateValue(v), true, k))
+        Object.entries(no).forEach(([k, v]) => assert.strictEqual(isDateValue(v), false, k))
+        assert.strictEqual(called, 0)
+    })
+    it('isBufferValue', function() {
+        assert.strictEqual(isBufferValue(Buffer.from('a')), true)
+        let no = { u8: new Uint8Array(1), proxy: new Proxy(Buffer.from('a'), {}), revoked: rv.proxy, inherits: Object.create(Buffer.prototype), cross: vm.runInNewContext('new Uint8Array(1)'), obj: {}, ab: new ArrayBuffer(1), str: 'a', null: null, undef: undefined }
+        Object.entries(no).forEach(([k, v]) => assert.strictEqual(isBufferValue(v), false, k))
     })
 })
 

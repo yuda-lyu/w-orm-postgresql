@@ -249,12 +249,51 @@ describe('option of insert and save (S32, S33, S34, S35, S37)', function() {
         assert.strictEqual(r2.evs.length, 0)
     })
 
-    it('save: the value of option.autoInsert is not passed through a judgment function, so it is not probed (only its truthiness is used)', async function() {
+    it('save: the value of option.autoInsert is not passed through a judgment function, so it is not probed (it is only compared with false)', async function() {
         let a = mk()
         let r = await collectOp(a.w, (w) => w.save(REC(), { autoInsert: revoked() }))
         assert.ok(!r.has)
         assert.strictEqual(r.evs.length, 0)
     })
+
+    //只有false關閉插入; 其餘(未給、null與一切非布林值)為預設true
+    let AUTO = [
+        ['not given', {}, true],
+        ['undefined', { autoInsert: undefined }, true],
+        ['true', { autoInsert: true }, true],
+        ['false', { autoInsert: false }, false],
+        ['null', { autoInsert: null }, true],
+        ['0', { autoInsert: 0 }, true],
+        ['an empty string', { autoInsert: '' }, true],
+        ['NaN', { autoInsert: NaN }, true],
+        ['1', { autoInsert: 1 }, true],
+        ['the string false', { autoInsert: 'false' }, true],
+        ['{}', { autoInsert: {} }, true],
+        ['new Boolean(false)', { autoInsert: Object(false) }, true],
+        ['a revoked Proxy', { autoInsert: revoked() }, true],
+    ]
+    for (let [label, option, inserts] of AUTO) {
+        it(`save: option.autoInsert ${label}: a missing row is ${inserts ? 'inserted' : 'not inserted'}, an existing row is updated`, async function() {
+            let mkF = (rows) => fakeOf({
+                query: (t) => {
+                    if (/^select/i.test(t)) {
+                        return { rows, rowCount: rows.length }
+                    }
+                    if (/^insert/i.test(t)) {
+                        return { rows: [{ inserted: rows.length === 0 }], rowCount: 1 }
+                    }
+                    return { rows: [], rowCount: 1 }
+                },
+            })
+            let F = mkF([])
+            let r = await build(F).save({ id: 'a', v: 1 }, option)
+            assert.deepStrictEqual(r, inserts ? [{ n: 1, nInserted: 1, nModified: 0, ok: 1 }] : [{ n: 0, nInserted: 0, nModified: 0, ok: 1 }])
+            assert.strictEqual(F.calls.filter((t) => /^insert/i.test(t)).length, inserts ? 1 : 0)
+            let F2 = mkF([{ id: 'a', v: 0 }])
+            assert.deepStrictEqual(await build(F2).save({ id: 'a', v: 1 }, option), [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }])
+            assert.strictEqual(F2.calls.filter((t) => /^update/i.test(t)).length, inserts ? 0 : 1)
+        })
+    }
 
     it('valid options are not probed (S37: the probe sits after the judgment that returned false)', async function() {
         let reads = 0

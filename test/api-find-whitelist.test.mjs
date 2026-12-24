@@ -10,7 +10,7 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 
 //系列條件白名單(dspec〈一之三〉)之契約案例表測試. 案例表隨 wsemi 發布(wsemi/src/_cvOrmFindCases.mjs, { columns, seed, cases }),
 //此處逐案對公開 select(find) 與 delAll(find) 執行, 驗證共用檢核(wsemi cvOrmFind)被正確接線而非被後端繞過. 真 PostgreSQL(自建容器, 測畢即銷毀).
-//規格句見 CLAUDE_rulebook.md(S1 S2 S5 S9 S10 S11, R11):
+//規格句見 sgud/rule/rulebook.md(S1 S2 S5 S9 S10 S11, R11):
 //  S1  同一 find 於 select 命中之數據, 即 delAll 刪除之數據
 //  S2  白名單外之運算子與無法轉譯之值必須 reject(整批性錯誤)
 //  S5  reject 時資料不變, 於 reject 前發一次 error 事件, change 不發, reject 之值為 Error 且訊息為 invalid find: <原因> at [<路徑>]
@@ -307,7 +307,7 @@ describe('whitelist: schema cases whose expectation changed with the knex rewrit
         let rs = await wo.select(c.find()).then(() => null, (e) => e)
         let rd = await wo.delAll(c.find()).then(() => null, (e) => e)
         assert.ok(rs instanceof Error && rs.code === '42703' && /does not exist/.test(rs.message), String(rs && rs.message)) //原為 invalid find(pg 專屬), 今由 PG 回報
-        assert.ok(typeof rd === 'string' && /does not exist/.test(rd), String(rd)) //delAll 之 DB 錯誤為字串(Q10)
+        assert.ok(rd instanceof pg.DatabaseError && rd.code === '42703' && /does not exist/.test(rd.message), String(rd && rd.message)) //delAll 之 DB 錯誤與 select 同為原錯誤物件
         assert.deepStrictEqual(evs, ['select', 'delAll'])
         assert.deepStrictEqual(await remain(), ALL)
         //正向: 有 Infinity 欄之表, select 命中 = delAll 刪除(S1)

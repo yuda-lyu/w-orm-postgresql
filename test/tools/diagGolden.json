@@ -8,7 +8,8 @@
       },
       {
         "err": "relation \"tdiag_ok\" already exists",
-        "kind": "string"
+        "kind": "DatabaseError",
+        "code": "42P07"
       },
       {
         "err": "invalid createTable: invalid table name",
@@ -322,7 +323,8 @@
       },
       {
         "err": "relation \"tdiag_bad\" already exists",
-        "kind": "string"
+        "kind": "DatabaseError",
+        "code": "42P07"
       },
       {
         "err": "invalid createTable: invalid table name",

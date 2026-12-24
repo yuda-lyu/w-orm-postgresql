@@ -7,6 +7,7 @@ import { cvFind, cvOrder } from '../src/cvFind.mjs'
 import { buildSelect, buildDelete, verifySql, quoteTable, splitDots, isSysCol, dialectPg } from '../src/buildSql.mjs'
 import * as buildSqlModule from '../src/buildSql.mjs'
 import { SEMANTICS, norm } from './tools/irSemantics.mjs'
+import { withDatePollution } from './tools/fakePg.mjs'
 import { sweep, KEY_NAMES, VALUES, SYMBOL_NAMES, SYMBOL_VALUES, buildBaseline } from './tools/pollutionSweep.mjs'
 
 
@@ -75,34 +76,31 @@ describe('buildSql: exact SQL and values per IR node (E4, node semantics table)'
         assert.ok(r.values[0] instanceof Date && r.values[1] instanceof Date)
     })
 
-    it('should reject, never send, a Date that is rewritten in place while knex reads its properties: knex only gets a private copy, so the rewrite shows up as a value mismatch (the value checked is the value used; external review sol F03)', function() {
+    it('should reject, never send, a Date that is rewritten in place while knex reads its properties: knex only gets a private copy, so the rewrite shows up as a value mismatch (the value checked is the value used; external review sol F03)', async function() {
+        //knex 讀 value.isRawInstance 時就地改寫它所拿到的 Date(共用汙染夾具); 斷言於汙染移除後進行
         let touched = 0
-        Object.defineProperty(Object.prototype, 'isRawInstance', {
-            configurable: true,
-            get() {
-                if (this instanceof Date) {
-                    touched += 1
-                    this.setTime(0) //knex 讀 value.isRawInstance 時就地改寫它所拿到的 Date
+        let d = () => new Date(Date.UTC(2025, 0, 1))
+        let calls = [
+            () => buildSelect('t', cvFind({ d: d() })),
+            () => buildDelete('t', cvFind({ d: d() })),
+            () => buildSelect('t', cvFind({ d: { $in: [d(), 1] } })),
+            () => buildDelete('t', cvFind({ d: { $nin: [d()] } })),
+        ]
+        let msgs = await withDatePollution(() => {
+            return calls.map((f) => {
+                try {
+                    f()
+                    return 'not rejected'
                 }
-                return undefined
-            },
-        })
-        try {
-            let d = () => new Date(Date.UTC(2025, 0, 1))
-            let calls = [
-                () => buildSelect('t', cvFind({ d: d() })),
-                () => buildDelete('t', cvFind({ d: d() })),
-                () => buildSelect('t', cvFind({ d: { $in: [d(), 1] } })),
-                () => buildDelete('t', cvFind({ d: { $nin: [d()] } })),
-            ]
-            calls.forEach((f) => {
-                assert.throws(f, (err) => err.message === 'invalid find: internal statement check failed (statement check): values do not match the condition at [find]')
+                catch (err) {
+                    return err.message
+                }
             })
-            assert.ok(touched >= calls.length) //getter 確實被執行(否則上面的拒收不是由它造成)
-        }
-        finally {
-            delete Object.prototype.isRawInstance
-        }
+        }, () => {
+            touched += 1
+        })
+        assert.deepStrictEqual(msgs, calls.map(() => 'invalid find: internal statement check failed (statement check): values do not match the condition at [find]'))
+        assert.ok(touched >= calls.length, String(touched)) //getter 確實被執行(否則上面的拒收不是由它造成)
         assert.ok(!Reflect.has(Object.prototype, 'isRawInstance'))
     })
 

@@ -6,7 +6,7 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 
 
 //字串良構(第 66 項批 1e): 主鍵值、寫入資料之字串值與鍵名(含巢狀/陣列)之孤立代理字元與主鍵之 NUL 一律拒收.
-//真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫. 規格句見 CLAUDE_rulebook.md R17(S20 ~ S24):
+//真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫. 規格句見 sgud/rule/rulebook.md R17(S20 ~ S24):
 //  S20 主鍵: 孤立代理或 NUL -> 拒; 資料之字串值與鍵名(含巢狀、陣列元素、Map/Set 等 wsemi chkOrmData 走訪者): 孤立代理 -> 拒, 值之 NUL 不屬共用檢核
 //  S21 處置同形: insert/insertBulk 整批 reject 且不寫任何一筆(先 emitError 再 reject), save/del 該筆 ok:0 附 err 且同批其他筆照常, selectByPk 回 null
 //  S22 檢核作用於已 cloneDeep 之複本, 且先於連線; 訊息固定詞彙不回顯值(invalid id|data: <原因> at [data[<k>].<路徑>])

@@ -83,8 +83,8 @@ describe('C1 每個client建立時即掛error監聽, 連線後之中斷事件被
 
 describe('C2 該次操作以既有之失敗通道回報(回傳形狀不變)', function() {
 
-    //形狀同unit-diagerr F3: createTable與delAll以訊息字串reject, del為逐筆err(resolve), 其餘為Error物件(save為預讀之reject)
-    let shapes = { createTable: 'str', select: 'err', selectByPk: 'err', insert: 'err', insertBulk: 'err', save: 'err', del: 'row', delAll: 'str' }
+    //形狀同unit-diagerr F3: del為逐筆err(resolve), 其餘皆以Error物件reject(save為預讀之reject)
+    let shapes = { createTable: 'err', select: 'err', selectByPk: 'err', insert: 'err', insertBulk: 'err', save: 'err', del: 'row', delAll: 'err' }
 
     for (let [name, run] of OPS) {
         it(`[${name}] 連線後被中斷: 其後之語句reject, 以${shapes[name]}形態回報, error事件發出一次且訊息為驅動之not queryable`, async function() {
@@ -97,9 +97,8 @@ describe('C2 該次操作以既有之失敗通道回報(回傳形狀不變)', fu
             }
             else {
                 assert.ok(r.has, `${name} should reject`)
-                let msg = typeof r.rej === 'string' ? r.rej : r.rej.message
-                assert.ok(/not queryable/.test(msg), msg)
-                assert.strictEqual(typeof r.rej, shapes[name] === 'str' ? 'string' : 'object')
+                assert.ok(r.rej instanceof Error, String(r.rej))
+                assert.ok(/not queryable/.test(r.rej.message), r.rej.message)
             }
             assert.strictEqual(r.evs.length, 1)
             assert.ok(/not queryable/.test(r.evs[0].e), r.evs[0].e)

@@ -266,7 +266,7 @@ describe('wsemi共用語料之接線(D5): wire子集 x 本套件之真實呼叫�
         assert.strictEqual(c.expect.check({ e: value, r: r.rej, c: got[0][2] }, ctx), true)
     })
 
-    it('R28(adapt) 錯誤持有共用之連線資源(agent、socket、http2之Session、undici分派器), 驅動各接縫(new、connect、query、end)之reject皆為副本且該等為[Object], 期望同語料; error事件為遮罩後訊息', async function() {
+    it('R28(adapt) 錯誤持有共用之連線資源(agent、socket、http2之Session、undici分派器), 驅動各接縫(new、connect、query之reject; end為診斷之detail)皆為副本且該等為[Object], 期望同語料; error事件為遮罩後訊息', async function() {
         let c = byId('R28')
         let seams = [
             ['new', (v) => ({ nw: () => v })],
@@ -279,15 +279,22 @@ describe('wsemi共用語料之接線(D5): wire子集 x 本套件之真實呼叫�
             let value = c.make(ctx)
             //前提: 未經遮罩之原值不符語料期望(本案有鑑別力)
             assert.notStrictEqual(dc.verify(c, value, ctx), null, seam)
-            let r = await runOp(build(fakeOf(spec(value)), {}, { url: urlOfCtx(ctx) }), (w) => w.select({}))
+            let got = []
+            let r = await runOp(build(fakeOf(spec(value)), { funLog: (...a) => got.push(a) }, { url: urlOfCtx(ctx) }), (w) => w.select({}))
+            if (seam === 'end') {
+                //關閉失敗不取代結果(R23): 外來值只經診斷之detail外送
+                assert.ok(!r.has, `${seam} 不得reject`)
+                assert.deepStrictEqual(got.map((x) => x[0]), ['client end failed'], seam)
+                assert.notStrictEqual(got[0][2], value, seam)
+                assert.strictEqual(dc.verify(c, got[0][2], ctx), null, seam)
+                assert.deepStrictEqual(r.evs, [], seam)
+                continue
+            }
             assert.ok(r.has, `${seam} 應reject`)
             assert.notStrictEqual(r.rej, value, seam)
             assert.strictEqual(dc.verify(c, r.rej, ctx), null, seam)
-            //error事件之訊息(有發出者)為遮罩後字串; new與end兩接縫依既有行為不發事件
-            assert.ok(r.evs.every((x) => x.e === 'failed ***'), `${seam} ${JSON.stringify(r.evs)}`)
-            if (seam === 'connect' || seam === 'query') {
-                assert.strictEqual(r.evs.length, 1, seam)
-            }
+            //error事件恰一次, 訊息為遮罩後字串
+            assert.deepStrictEqual(r.evs.map((x) => x.e), ['failed ***'], seam)
         }
     })
 
@@ -598,21 +605,33 @@ describe('單一出口與站點盤點(R18-7、R-DIAG-01)', function() {
         }
     })
 
-    it('R-DIAG-01 驅動呼叫之單一接縫: new PgClient、client.connect、client.query、client.end各恰1處(pgClient、pgConnect、pgRun、pgEnd內); diag.err恰4處(皆為接縫; 呼叫端物件之存取器與Proxy陷阱拋出者[複製階段、option與樣本之讀取]一律轉固定詞彙而不轉出原文字[R19, A2、A3], 不再經diag.err), 無diag.mask(逐筆err與事件之訊息皆源自接縫)', function() {
+    it('R-DIAG-01、R24 驅動呼叫之單一接縫: new PgClient、client.connect、client.query、client.end、connection.stream.destroy各恰1處(pgClient、pgConnect、pgRun、pgEnd、pgKill內), 三個非同步呼叫皆經pgWait(逾時上限); diag.err恰2處(pgClient與pgWait; 呼叫端物件之存取器與Proxy陷阱拋出者[複製階段、option與樣本之讀取]一律轉固定詞彙而不轉出原文字[R19, A2、A3], 不再經diag.err), 無diag.mask(逐筆err與事件之訊息皆源自接縫)', function() {
         assert.strictEqual(count(/new PgClient\(/), 1)
         assert.strictEqual(count(/\bclient\.connect\(/), 1)
         assert.strictEqual(count(/\bclient\.query\(/), 1)
         assert.strictEqual(count(/\bclient\.end\(/), 1)
+        assert.strictEqual(count(/\bconnection\.stream\.destroy\(/), 1)
         let lines = mainCode()
         let idx = (re) => lines.findIndex((l) => re.test(l))
-        //四個接縫函數: 驅動呼叫與其後之diag.err在同一個函數內
-        for (let [fn, call] of [['pgClient', /new PgClient\(/], ['pgConnect', /client\.connect\(/], ['pgRun', /client\.query\(/], ['pgEnd', /client\.end\(/]]) {
+        //接縫函數: 驅動呼叫在各自之函數內; pgClient為同步, 其後5行內有diag.err; 其餘三者之驅動呼叫為pgWait之引數
+        for (let [fn, call] of [['pgClient', /new PgClient\(/], ['pgConnect', /client\.connect\(/], ['pgRun', /client\.query\(/], ['pgEnd', /client\.end\(/], ['pgKill', /connection\.stream\.destroy\(/]]) {
             let a = idx(new RegExp(`\\bfunction ${fn}\\(`))
             let b = idx(call)
             assert.ok(a >= 0 && b > a && b - a <= 4, `${fn}之驅動呼叫應緊接於函數開頭`)
-            assert.ok(/diag\.err\(err\)/.test(lines.slice(b, b + 5).join('\n')), `${fn}之catch須經diag.err`)
+            if (fn === 'pgClient') {
+                assert.ok(/diag\.err\(err\)/.test(lines.slice(b, b + 5).join('\n')), `${fn}之catch須經diag.err`)
+            }
+            else if (fn !== 'pgKill') {
+                assert.ok(/\bpgWait\(client, \(\) => client\./.test(lines[b]), `${fn}之驅動呼叫須經pgWait: ${lines[b]}`)
+            }
         }
-        assert.strictEqual(count(/\bdiag\.err\(/), 4)
+        //pgWait: 定義1處加呼叫3處; 其內經wsemi之pmTimeout且catch經diag.err; src內不自寫計時器
+        assert.strictEqual(count(/\bpgWait\(/), 4)
+        let w = idx(/\bfunction pgWait\(/)
+        assert.ok(/\bpmTimeout\(fun\(\), ms, /.test(lines.slice(w, w + 5).join('\n')))
+        assert.ok(/diag\.err\(err\)/.test(lines.slice(w, w + 14).join('\n')))
+        assert.strictEqual(count(/\bsetTimeout\(/), 0)
+        assert.strictEqual(count(/\bdiag\.err\(/), 2)
         assert.strictEqual(count(/\bdiag\.mask\(/), 0)
     })
 

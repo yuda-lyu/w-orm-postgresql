@@ -19,7 +19,7 @@ export let leakErr = (pw = PW) => Object.assign(new Error(`password authenticati
 /**
  * 產生假pg.Client類別
  *
- * @param {Object} [s={}] 腳本: nw()、conn()、end()回傳要拋出之值(未給為不拋出); query(text, q)回傳{ throws: 值 }者reject該值、回傳其他物件者resolve該物件、回傳undefined者resolve預設結果{ rows: [], rowCount: 0 };
+ * @param {Object} [s={}] 腳本: nw()、conn()、end()回傳要拋出之值(未給為不拋出); query(text, q)回傳{ throws: 值 }者reject該值、回傳其他物件或null者resolve該值、回傳undefined者resolve預設結果{ rows: [], rowCount: 0 };
  *   dieAfterConnect()回傳錯誤者, connect成功後驅動於無任何進行中語句時被後端非同步中斷(發'error'事件, 其後之語句皆reject, 同真驅動之行為);
  *   dieAfterQuery(text)回傳錯誤者, 該語句完成後同樣中斷(如交易中之BEGIN之後)
  * @returns {Function} 回傳類別, 其靜態屬性calls為依序之呼叫紀錄(new、connect、各語句文字、end; 'error事件無監聽者'為中斷時驅動之'error'事件無人監聽, 真驅動即未捕捉例外而使行程終止),
@@ -72,7 +72,7 @@ export let fakeOf = (s = {}) => {
             if (s.query) {
                 let r = s.query(text, q)
                 if (r !== undefined) {
-                    if (Object.prototype.hasOwnProperty.call(r, 'throws')) {
+                    if (r !== null && Object.prototype.hasOwnProperty.call(r, 'throws')) {
                         throw r.throws
                     }
                     res = r
@@ -166,14 +166,18 @@ export let runOp = async (w, run) => {
  * 斷言須於本函數返回(汙染移除)之後進行: 斷言失敗時AssertionError本身會讀寫被汙染之名稱
  *
  * @param {Function} fn 輸入()=>Promise|any之操作
+ * @param {Function} [onTouch=null] 輸入每次就地改寫Date時之回呼函數(供計數, 證明汙染確有作用)
  * @returns {Promise} 回傳fn之結果
  */
-export let withDatePollution = async (fn) => {
+export let withDatePollution = async (fn, onTouch = null) => {
     // eslint-disable-next-line no-extend-native
     Object.defineProperty(Object.prototype, 'isRawInstance', {
         configurable: true,
         get() {
             if (this instanceof Date) {
+                if (onTouch !== null) {
+                    onTouch()
+                }
                 this.setTime(0)
             }
             return undefined

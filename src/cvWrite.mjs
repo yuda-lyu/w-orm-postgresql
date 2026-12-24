@@ -1,4 +1,4 @@
-//寫入路徑(insert、insertBulk、save)與DDL(createTable)之SQL產生與名稱檢核, 規則見CLAUDE_rulebook.md R7、R9, 規格句W1、W2、W4~W7:
+//寫入路徑(insert、insertBulk、save)與DDL(createTable)之SQL產生與名稱檢核, 規則見sgud/rule/rulebook.md R7、R9, 規格句W1、W2、W4~W7:
 // 1. INSERT為手寫參數化SQL: 所有值皆以綁定參數送出, 物件值由pg序列化(JSON.stringify, 或其toPostgres), 不呼叫toJSON/getter,
 //    含type鍵之物件(如GeoJSON)、Date、陣列、Buffer皆為一般值(不會被當成子查詢)
 // 2. 欄名於INSERT以雙引號引用並將內含之雙引號加倍; 含NUL或孤立代理字元之鍵為檢核錯誤

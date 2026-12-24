@@ -7,6 +7,11 @@ import chkReadable from 'wsemi/src/chkReadable.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isnbr from 'wsemi/src/isnbr.mjs'
+import isDate from 'wsemi/src/isDate.mjs'
+import isu8arr from 'wsemi/src/isu8arr.mjs'
+import strTruncate from 'wsemi/src/strTruncate.mjs'
+import maskDiagCtrl from 'wsemi/src/maskDiagCtrl.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { dialectPg } from './buildSql.mjs'
 
 
@@ -18,7 +23,6 @@ let isObjLike = (v) => v !== null && typeof v === 'object'
 let tag = (v) => Object.prototype.toString.call(v)
 
 let dateGetTime = Date.prototype.getTime
-let u8Tag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get
 
 let getTime = (v) => {
     if (!isObjLike(v)) {
@@ -32,24 +36,12 @@ let getTime = (v) => {
     }
 }
 
-export let isDateValue = (v) => getTime(v) !== undefined
+export let isDateValue = (v) => isDate(v, { onlyCheckDateObject: true })
 export let dateTimeOf = (v) => getTime(v)
-export let isBufferValue = (v) => isObjLike(v) && typeof Buffer !== 'undefined' && Buffer.isBuffer(v) && u8Tag.call(v) === 'Uint8Array'
+export let isBufferValue = (v) => typeof Buffer !== 'undefined' && isu8arr(v) && Buffer.isBuffer(v)
 
-let msgOf = (err) => {
-    try {
-        return err && err.message !== undefined ? String(err.message) : String(err)
-    }
-    catch (err2) {
-        return 'unknown error thrown by caller hook'
-    }
-}
-
-let clean = (s, n) => {
-    // eslint-disable-next-line no-control-regex
-    let t = String(s).replace(/[\u0000-\u001f\u007f]/g, '?')
-    return t.length > n ? `${t.slice(0, n)}...` : t
-}
+//clean, 訊息內之片段: 控制字元(C0、DEL、C1、方向控制、行分隔、零寬字元)置換為?, 逾n字元者截斷並補刪節號
+let clean = (s, n) => strTruncate(maskDiagCtrl(String(s)), n)
 
 let ours = new WeakSet()
 
@@ -144,7 +136,7 @@ export function cvFind(find) {
         if (ours.has(err)) {
             throw err
         }
-        let m = msgOf(err)
+        let m = getErrorMessage(err) || 'unknown error'
         if (/^invalid find: /.test(m)) {
             throw new Error(clean(m, 500))
         }

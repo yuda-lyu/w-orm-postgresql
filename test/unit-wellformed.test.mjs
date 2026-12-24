@@ -8,7 +8,7 @@ import { cvTable, genInsert, genConflict } from '../src/cvWrite.mjs'
 import { fakeOf, buildRaw } from './tools/fakePg.mjs'
 
 
-//字串良構(第 66 項批 1e)之不需 docker 部分. 規格句見 CLAUDE_rulebook.md R17:
+//字串良構(第 66 項批 1e)之不需 docker 部分. 規格句見 sgud/rule/rulebook.md R17:
 //  S23 建構時 opt.url/db/cl 含孤立代理字元(或 NUL)-> throw Error('invalid opt.<名>: <原因>'), 不連線; 案例表 opt 組(48 案)逐案執行
 //      非字串之 opt(含字串包裝物件, W-20: 判斷函數只收原始值)視為未給而取預設, 不拋錯
 //  S21、S22 公開 API 於死埠(不存在之連線位址)下的檢核: 先於連線(連線數 0)、批次索引、事件、逐筆處置、事件 payload 為獨立快照(不需 docker)
@@ -76,7 +76,7 @@ describe('wellformed(unit): opt.url / opt.db / opt.cl at construction (cvOrmStrC
                 let w = buildRaw(Rec, { ...given, [name]: wrapper })
                 await w.select()
                 let want = { ...given, [name]: dflt[name] }
-                assert.deepStrictEqual(cfgs, [{ connectionString: `${want.url}/${want.db}` }], `wrapper for ${name}: connection string`)
+                assert.deepStrictEqual(cfgs, [{ connectionString: `${want.url}/${want.db}`, statement_timeout: 300000 }], `wrapper for ${name}: connection string`)
                 assert.ok(Fake.calls.includes(`select * from "${want.cl}" as "$t"`), `wrapper for ${name}: table name (${JSON.stringify(Fake.calls)})`)
             }
         })
@@ -196,7 +196,11 @@ describe('wellformed(unit): public API against an unreachable address (every che
     it('should return per-record failures of save and del with the batch index of each record, one error event per failure, and never connect', async function() {
         let wo = mkDead()
         let evs = []
-        wo.on('error', (mode, data, m) => evs.push([mode, m]))
+        let ds = []
+        wo.on('error', (mode, data, m) => {
+            evs.push([mode, m])
+            ds.push(data)
+        })
         let s
         let d
         let n = await watch(async() => {
@@ -207,6 +211,7 @@ describe('wellformed(unit): public API against an unreachable address (every che
         assert.deepStrictEqual(s.map((v) => [v.n, v.nInserted, v.nModified, v.ok, v.err]), [[1, 0, 0, 0, idMsg(0)], [1, 0, 0, 0, dataMsg(1, 'name')], [1, 0, 0, 0, idMsg(2, 'string contains NUL')]])
         assert.deepStrictEqual(d.map((v) => [v.n, v.nDeleted, v.ok, v.err]), [[0, 0, 0, idMsg(0)], [0, 0, 0, idMsg(1)], [0, 0, 0, idMsg(2, 'string contains NUL')]])
         assert.deepStrictEqual(evs, [['save', s[0].err], ['save', s[1].err], ['save', s[2].err], ['del', d[0].err], ['del', d[1].err], ['del', d[2].err]])
+        assert.deepStrictEqual(ds, [[{ id: H }], [{ id: 'ok-but-bad-data', name: L }], [{ id: 'a\u0000b' }], [{ id: L }], [{ id: H }], [{ id: 'a\u0000' }]]) //各事件之資料為該筆, 以一元素之陣列給出
     })
 
     it('should treat a missing pk as a whole-batch error of save/insert (smallest index wins over per-record failures), and a missing pk in del as that record only', async function() {

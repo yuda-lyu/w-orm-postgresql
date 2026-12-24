@@ -7,13 +7,14 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 
 
 //寫入路徑與主鍵類函數之輸入安全測試. 真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫.
-//規格句見 CLAUDE_rulebook.md 開頭:
+//規格句見 sgud/rule/rulebook.md 開頭:
 //  W1 insert, insertBulk, save 之物件值(含帶 type 鍵者)以 JSON 原樣寫入, 不被當成子查詢, 不得跨表讀取
 //  W2 save(..,{autoInsert:false}) 之 UPDATE 以綁定參數寫入字面值($..$ 字串, 資料鍵 $inc/$dec/$custom 不得生效),
 //     非識別字之欄名鍵整批 reject
 //  W3 包裝物件(Object(5) 等)、非 Date 物件、裝飾過之 Date 之主鍵值為無效主鍵(首尾皆 $ 之字串已改為一般字面值, 見 S6)
 //  S5 整批 reject 時資料不變, 於 reject 前發一次 error 事件, reject 之值為 Error
 //  S6 以主鍵值構成之條件不得因主鍵值為 $..$ 字串而命中全部(新版: $..$ 主鍵值為一般字面值, 恆為綁定參數)
+//  R24 伺服器端之語句上限(opt.queryTimeoutMs): 逾時之語句由PostgreSQL取消(57014)且不於其後生效; 角色層與連線字串自帶者之優先序
 //行為變更(mongo-sql → knex): 欄名 Infinity 合法; 系統欄名 ctid tableoid xmin xmax cmin cmax 拒收; 預引號表名可用於所有函數; $nin 不再受表名限制
 
 
@@ -1282,17 +1283,21 @@ describe('write: createTable checks and quotes every name it puts into the DDL a
         assert.deepStrictEqual(pk.map((x) => x.attname), ['time'])
     })
 
-    it('should keep rejecting a sample that is not an object, and report a database error (table exists) as the message string (compat)', async function() {
+    it('should keep rejecting a sample that is not an object, and report a database error (table exists) as the original DatabaseError with its code, the error event carrying the same message', async function() {
         let wo = mk()
         let a = await settle(wo.createTable('tt3_nobj', 'time', 'str'))
         assert.strictEqual(a.ok, false)
         assert.ok(a.e instanceof Error && /not an effective object/.test(a.e.message), String(a.e))
         assert.strictEqual(await rel('tt3_nobj'), 0)
         await wo.createTable('tt3_dup', 'time', { time: 1 })
+        let evs = []
+        wo.on('error', (m, d, e) => evs.push([m, e]))
         let b = await settle(wo.createTable('tt3_dup', 'time', { time: 1 }))
         assert.strictEqual(b.ok, false)
-        assert.strictEqual(typeof b.e, 'string')
-        assert.ok(/already exists/.test(b.e), b.e)
+        assert.ok(b.e instanceof pg.DatabaseError, String(b.e))
+        assert.strictEqual(b.e.code, '42P07')
+        assert.ok(/already exists/.test(b.e.message), b.e.message)
+        assert.deepStrictEqual(evs, [['createTable', b.e.message]])
     })
 })
 
@@ -1640,6 +1645,131 @@ describe('write: pk is read only from own enumerable properties of the data (R10
         let i = await wo.insert(JSON.parse('{"time":4,"name":"dd"}'))
         assert.strictEqual(i.nInserted, 1)
         assert.deepStrictEqual((await rows('time, name')).map((x) => [x.time, x.name]), [[3, 'cc2'], [4, 'dd']])
+    })
+})
+
+
+//R24(S56): 真PostgreSQL之接線 - 每句之上限由伺服器執行, 逾時之語句確定未生效; 上限之優先序(角色、選項、連線字串)
+describe('write: a statement that waits longer than opt.queryTimeoutMs is cancelled by the server and never takes effect (R24)', function() {
+    let locker = null
+    before(async function() {
+        await reset()
+        locker = await connectPg(ct)
+    })
+    after(async function() {
+        if (locker) {
+            await locker.end().catch(() => {})
+        }
+    })
+
+    it('rows locked by another connection: save and del give ok:0, insert, insertBulk and delAll reject 57014; the rows are still the original ones 2 seconds after the lock is released', async function() {
+        this.timeout(60000)
+        let before = await rows('time, name, n')
+        //他連線鎖住既有各列, 並插入一筆尚未提交之同主鍵列
+        await locker.query('BEGIN')
+        await locker.query(`SELECT * FROM ${CL} FOR UPDATE`)
+        await locker.query(`INSERT INTO ${CL}(time, name) VALUES (77, 'other')`)
+        let t0 = Date.now()
+        let evs = []
+        let go = (run) => {
+            let w = mk({ queryTimeoutMs: 1000 })
+            w.on('error', (m, d, e) => evs.push([m, e]))
+            return settle(run(w))
+        }
+        let rs = null
+        try {
+            rs = await Promise.all([
+                go((w) => w.save({ time: 1, name: 'changed' })),
+                go((w) => w.save({ time: 2, name: 'changed' }, { autoInsert: false })),
+                go((w) => w.del({ time: 3 })),
+                go((w) => w.insert([{ time: 76, name: 'x' }, { time: 77, name: 'x' }])),
+                go((w) => w.insertBulk([{ time: 78, name: 'x' }, { time: 77, name: 'x' }])),
+                go((w) => w.delAll({ n: { $gte: 10 } })),
+            ])
+        }
+        finally {
+            await locker.query('ROLLBACK')
+        }
+        let ms = Date.now() - t0
+        assert.ok(ms >= 900 && ms < 6000, `${ms}ms: cancelled by the server, before the grace of the client (5 s) is over`)
+        let msg = 'canceling statement due to statement timeout'
+        assert.deepStrictEqual(rs.slice(0, 3).map((r) => r.v), [
+            [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: msg }],
+            [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: msg }],
+            [{ n: 1, nDeleted: 0, ok: 0, err: msg }],
+        ])
+        rs.slice(3).forEach((r) => {
+            assert.strictEqual(r.ok, false)
+            assert.ok(r.e instanceof pg.DatabaseError, String(r.e))
+            assert.strictEqual(r.e.code, '57014')
+            assert.strictEqual(r.e.message, msg)
+        })
+        assert.deepStrictEqual(evs.map((v) => v[0]).sort(), ['del', 'delAll', 'insert', 'insertBulk', 'save', 'save'])
+        assert.ok(evs.every((v) => v[1] === msg))
+        await new Promise((resolve) => setTimeout(resolve, 2000))
+        assert.deepStrictEqual(await rows('time, name, n'), before)
+    })
+
+    it('which limit is in force: the option replaces a limit set on the role, a limit in the connection string wins over the option', async function() {
+        await admin.query('DROP VIEW IF EXISTS vlimit')
+        await admin.query('CREATE VIEW vlimit AS SELECT current_setting(\'statement_timeout\') AS v')
+        await admin.query('DROP ROLE IF EXISTS rlimit')
+        await admin.query('CREATE ROLE rlimit LOGIN PASSWORD \'plimit\'')
+        await admin.query('ALTER ROLE rlimit SET statement_timeout = \'7s\'')
+        await admin.query('GRANT SELECT ON vlimit TO rlimit')
+        try {
+            let url = ct.url.replace(/\/\/[^@]+@/, '//rlimit:plimit@')
+            let read = async (opt) => (await WOrm({ url, db: ct.db, cl: 'vlimit', pk: 'v', ...opt }).select())[0].v
+            //對照: 不帶連線參數者為角色之設定
+            let c = new pg.Client({ connectionString: `${url}/${ct.db}` })
+            await c.connect()
+            try {
+                assert.strictEqual((await c.query('SELECT v FROM vlimit')).rows[0].v, '7s')
+            }
+            finally {
+                await c.end()
+            }
+            assert.strictEqual(await read({}), '5min')
+            assert.strictEqual(await read({ queryTimeoutMs: 900 }), '900ms')
+            assert.strictEqual(await read({ queryTimeoutMs: 900, db: `${ct.db}?statement_timeout=77000` }), '77s')
+        }
+        finally {
+            await admin.query('DROP VIEW IF EXISTS vlimit')
+            await admin.query('DROP ROLE IF EXISTS rlimit')
+        }
+    })
+})
+
+
+describe('write: a conflict on a unique column other than the primary key is an error, never reported as skipped', function() {
+    let CU = 'tuniq'
+    let mail = async () => (await admin.query(`SELECT time, email FROM ${CU} ORDER BY time`)).rows
+    beforeEach(async function() {
+        await admin.query(`DROP TABLE IF EXISTS ${CU}`)
+        await admin.query(`CREATE TABLE ${CU} (time INTEGER PRIMARY KEY, email TEXT UNIQUE)`)
+        await admin.query(`INSERT INTO ${CU} VALUES (1, 'a@example.com')`)
+    })
+    after(async function() {
+        await admin.query(`DROP TABLE IF EXISTS ${CU}`)
+    })
+    let two = [{ time: 2, email: 'b@example.com' }, { time: 3, email: 'a@example.com' }]
+    for (let [name, run] of [
+        ['insert', (w) => w.insert(two)],
+        ['insert (returnList)', (w) => w.insert(two, { returnList: true })],
+        ['insertBulk', (w) => w.insertBulk(two)],
+    ]) {
+        it(`${name}: rejects 23505 and writes neither row`, async function() {
+            let r = await settle(run(mk({ cl: CU })))
+            assert.strictEqual(r.ok, false, jtext(r.v))
+            assert.strictEqual(r.e.code, '23505')
+            assert.deepStrictEqual(await mail(), [{ time: 1, email: 'a@example.com' }])
+        })
+    }
+    it('save: that row is ok:0 with the message, the other row is written', async function() {
+        let r = await mk({ cl: CU }).save(two)
+        assert.deepStrictEqual(r.map((x) => [x.ok, x.nInserted]), [[1, 1], [0, 0]])
+        assert.ok(/unique constraint/.test(r[1].err), r[1].err)
+        assert.deepStrictEqual(await mail(), [{ time: 1, email: 'a@example.com' }, { time: 2, email: 'b@example.com' }])
     })
 })
 

@@ -13,7 +13,7 @@ import { buildCells, runCell, ensureExt, newClient, show, oracle, TYPES } from '
 //  M3 BEFORE INSERT觸發器改寫主鍵: 全新或全已存在由筆數判定; 有交錯者由資料庫逐筆判定(方案B), 結果與表內容為實際提交之交易所得
 //  M4 大批次(超出單一語句之主鍵筆數上限、單一INSERT之綁定參數上限): 批次切分與重複處理正確
 //  M5 外審所提三類(型別修飾NUMERIC(p,s)與TIMESTAMPTZ(p)、有損之::text[extra_float_digits=0]、改寫主鍵之觸發器): 方案B下為一般之案, 逐筆結果與表內容須等於資料庫逐筆INSERT之判定
-//  M6 寫入完成(真COMMIT或真語句)之後client.end()失敗: 呼叫resolve原結果、資料已在、送出一次診斷; 讀取類不在此列(仍reject)
+//  M6 寫入完成(真COMMIT或真語句)之後client.end()失敗: 呼叫resolve原結果、資料已在、送出一次診斷; 讀取類亦同(資料已取得)
 //  M7 重做於真資料庫之行為: row層級觸發器於兩個交易皆執行(第一次於ROLLBACK前先執行), statement層級觸發器以實際提交之交易計, 重做中任一步失敗全部回滾
 //  T1 createTable型別推定: BIGINT欄讀回為字串(驅動行為)、真Date為TIMESTAMPTZ
 
@@ -605,16 +605,16 @@ describe('M6 closing the connection fails after a real COMMIT or a real statemen
         }
     })
 
-    it('a read still rejects (not covered by the rule)', async function() {
+    it('a read resolves the rows it already has, with one diagnostic', async function() {
         this.timeout(60000)
         await mkTable()
+        await mk(tbl).insert({ id: 1, v: 'a' })
         let logs = []
-        let rej = null
-        await mkEnd(tbl, logs).select({}).catch((err) => {
-            rej = err
-        })
-        assert.ok(rej !== null && /end failed after a real close/.test(rej.message))
-        assert.strictEqual(logs.length, 0)
+        let rows = await mkEnd(tbl, logs).select({})
+        assert.deepStrictEqual(rows.map((x) => x.id), [1])
+        assert.strictEqual(logs.length, 1)
+        assert.strictEqual(logs[0][0], 'client end failed')
+        assert.strictEqual(logs[0][1].mode, 'select')
     })
 })
 

@@ -191,7 +191,8 @@ describe('Y5 messages do not echo the caller input', function() {
     it('select: a result without rows array is rejected with a fixed message (no condition echoed)', async function() {
         let F = fakeOf({ query: () => ({ rows: undefined, rowCount: 0 }) })
         let r = await runOp(build(F), (w) => w.select({ id: secret }))
-        assert.strictEqual(r.rej, 'can not select by find')
+        assert.ok(r.rej instanceof Error, 'rejects with an Error object like every other function')
+        assert.strictEqual(r.rej.message, 'can not select by find')
         assert.strictEqual(r.evs[0].e, 'can not select by find')
     })
 

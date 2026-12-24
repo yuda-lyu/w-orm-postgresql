@@ -14,6 +14,7 @@ An operator for postgresql in nodejs.
 ## 何時用 / 不適用
 - 適用:已有 PostgreSQL 伺服器,要以 w-orm 系列共用之函數存取資料表
 - 適用:主鍵欄位可自行指定(`opt.pk`,預設 `time`),例如以時間為主鍵之紀錄表;`select(find, order)` 可指定排序
+- 不適用:同時進行大量操作而未自行限流者;每次操作一條連線,同時進行之操作數即連線數(本套件無連線池),須低於伺服器之 `max_connections`
 - 不適用:需套件自動產生主鍵(本套件不提供 `autoGenPk`,主鍵須由呼叫端給)
 - 不適用:MSSQL、SQLite 請用 w-orm-reladb;免架設伺服器之內嵌情境請用 w-orm-lmdb、w-orm-level 或 w-orm-lowdb;資料表之結構變更(migration)不在本套件範圍(`createTable` 僅供依樣本建新表)
 
@@ -22,7 +23,7 @@ An operator for postgresql in nodejs.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WOrmPostgresql | [opt], [opt.url], [opt.db], [opt.cl], [opt.pk], [opt.useCache], [opt.logDetail], [opt.funLog] | 操作資料庫(PostgreSQL) |
+| WOrmPostgresql | [opt], [opt.url], [opt.db], [opt.cl], [opt.pk], [opt.useCache], [opt.connectTimeoutMs], [opt.queryTimeoutMs], [opt.logDetail], [opt.funLog] | 操作資料庫(PostgreSQL) |
 
 <!-- wpt:api:end -->
 
@@ -45,7 +46,7 @@ let wo = WOrm({ url: 'postgresql://username:password@127.0.0.1:5432', db: 'worm'
 //依樣本建表(欄位型別由樣本值推定); 已存在時會reject, 此處僅印出訊息後繼續
 await wo.createTable('users', 'id', { id: 'a', name: 'a', value: 0.1 })
     .then((r) => console.log(r))
-    .catch((msg) => console.log(msg))
+    .catch((err) => console.log(err.message))
 // => { ok: 1 }
 
 console.log(await wo.insert([{ id: 'peter', value: 123 }, { id: 'rosemary', value: 456 }]))
@@ -577,6 +578,112 @@ test()
 // ]
 ```
 
+## Breaking changes (timeouts, one failure channel, cache)
+These apply to versions later than 1.0.108. The names of the functions, their arguments, what they resolve with and the SQL they send are unchanged.
+
+1. **A connection that takes longer than 30 seconds, or a statement that takes longer than 5 minutes, now fails.**
+   - Before: there was no limit. When the server or the network stopped answering, the call never settled.
+   - Now: `opt.connectTimeoutMs` (default `30000`) and `opt.queryTimeoutMs` (default `300000`, per statement) limit the wait, and closing a connection waits at most 5 seconds.
+   - What to do: set the two options when you need longer. When a call fails with `code` `57014` the statement did not take effect and can be sent again. When a write fails with `code` `TIMEOUT` its outcome is unknown: follow the table in [Timeouts, retries and concurrent calls](#timeouts-retries-and-concurrent-calls) before you send it again.
+2. **The connection now sends `statement_timeout`, which replaces a limit set on the role or the database.**
+   - Before: the limit of the role or the database applied.
+   - Now: `opt.queryTimeoutMs` applies. A `statement_timeout` written in the connection string still wins over the option, but it changes only the limit of the server: this package stops waiting 5 seconds after `opt.queryTimeoutMs` whatever the connection string says. When the two differ, a write can end with a `TIMEOUT` whose outcome is unknown.
+   - What to do: move every limit you set, on the role, on the database or in the connection string, to `opt.queryTimeoutMs`, and remove `statement_timeout` from the connection string.
+   - Behind PgBouncer: add `statement_timeout` to its `ignore_startup_parameters`, otherwise it refuses the connection. PgBouncer then ignores the parameter, so the server has no limit from this package: set the same limit with `ALTER ROLE` or `ALTER DATABASE`, otherwise every write that takes too long ends with a `TIMEOUT` whose outcome is unknown. This is taken from the documentation of PgBouncer and not tested with a real one.
+3. **`delAll`, `createTable` and `select` reject an error object instead of a string.**
+   - Before: `delAll` and `createTable` rejected the message of a database error as a string, and `select` rejected the string `can not select by find`.
+   - Now: `delAll` and `createTable` reject the `DatabaseError` of `pg`, like the other functions, and `select` rejects an `Error` with the message `can not select by find`. The message argument of the `error` event is still a string.
+   - What to do: read `err.message` and `err.code` (for example `42P07`, the table already exists) instead of comparing the rejected value with a string.
+4. **When an operation fails and closing its connection fails too, you get the error of the operation.**
+   - Before: the error of the close replaced it, and no `error` event was emitted.
+   - Now: the call rejects with its own error and emits one `error` event. The failure of the close goes to the diagnostic output (`client end failed`).
+   - What to do: remove any special handling of errors of the close.
+5. **`select` and `selectByPk` no longer reject when only closing the connection failed.**
+   - Before: the rows that had already been received were thrown away and the call rejected.
+   - Now: the call resolves the rows, and the failure goes to the diagnostic output.
+   - What to do: use `opt.funLog` if you want to watch for failures of the close.
+6. **A driver that cannot be constructed (for example a URL that cannot be parsed) also emits an `error` event.**
+   - Before: the call rejected without an event.
+   - Now: it rejects with the same error and emits one `error` event, like a failed connection.
+   - What to do: adjust code that counts `error` events.
+7. **An error without a message is reported as `unknown error`, and the `err` of a row is always a non-empty string.**
+   - Before: the text was `Error`, `AggregateError`, an empty string, a number or missing, depending on what was thrown.
+   - Now: the `error` event and the `err` of a row carry `unknown error`. The rejected value is still the original error with its `code`. An `AggregateError` without a message of its own carries the messages of its `errors`, for example `connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432` when `localhost` refuses the connection (`code` `ECONNREFUSED`).
+   - What to do: adjust code that compares those texts; prefer `err.code`.
+8. **Only `false` turns off `option.autoInsert` of `save`.**
+   - Before: `null`, `0`, `''` and `NaN` turned it off as well, so a missing row was not inserted while the result said `ok: 1`.
+   - Now: every value other than `false` means the default, `true`.
+   - What to do: pass `false` explicitly when missing rows must not be inserted.
+9. **The result given to `change` listeners is a copy.**
+   - Before: it was the object that the call resolves with, so a listener could change the return value.
+   - Now: changing it has no effect outside the listener.
+   - What to do: change the result where you call the function, not in the listener.
+10. **A value whose `toPostgres` throws `undefined`, `null` or `''` is a failure.**
+    - Before: the driver took it for success, so `save` reported `ok: 1` for a row that was never sent.
+    - Now: `save` reports `ok: 0` with `query returned no result`; `insert` and `insertBulk` reject with that message and write nothing.
+    - What to do: correct the `toPostgres` of that value.
+11. **More control characters are replaced in the message of an invalid `order`.**
+    - Before: C1 controls, direction marks, line separators and zero-width characters were printed as they are.
+    - Now: they are shown as `?`, as in the message of an invalid `find`.
+    - What to do: nothing.
+
+When the server refuses the connection (a refused login, an unsupported login method or TLS), the connection is now cut before the call rejects; the error is the same as before. (A server that does not answer is covered by item 1.) Until now the connection stayed open for as long as the server left it open, and it kept the process from ending.
+
+With `opt.useCache`, a `select` that was in progress while another call of the same instance completed a write no longer leaves the old rows in the cache, and a read inside the event of a row of `save` or `del` sees the rows processed so far.
+
+## Timeouts, retries and concurrent calls
+Every operation opens one connection of its own and closes it before it settles, so the number of operations in progress is the number of connections. There is no pool: limit the number of simultaneous operations yourself and keep it below `max_connections` of the server.
+
+| Limit | Option | When it is reached |
+|---|---|---|
+| connecting, login included | `opt.connectTimeoutMs`, default `30000` | rejects `connection timeout`, `code` `TIMEOUT` |
+| one statement, enforced by PostgreSQL (`statement_timeout`) | `opt.queryTimeoutMs`, default `300000` | the server cancels the statement: `DatabaseError`, `code` `57014` |
+| one statement, when the cancellation does not arrive either | 5 seconds more than `opt.queryTimeoutMs` | the connection is cut: `query timeout`, or `commit timeout` for `COMMIT`, `code` `TIMEOUT` |
+| closing the connection | 5 seconds, fixed | the result does not change; one `client end failed` diagnostic |
+
+- An option takes a whole number of milliseconds from `1` to `2147483647` (a numeric string is accepted). Any other value, `0`, `null` and `Infinity` included, means the default; it does not mean "no limit".
+- Set the limit of a statement only with `opt.queryTimeoutMs`. A `statement_timeout` in the connection string replaces the limit of the server but not the one of this package, which still stops waiting 5 seconds after `opt.queryTimeoutMs`. When the two differ, a write can end with `TIMEOUT` instead of `57014`, and its outcome is unknown.
+- The limit is per statement, not per call: `save` and `del` of many rows can take the sum of their statements.
+- `57014` is the usual one: the server works, and the statement was slow or waited for a lock. That statement did not take effect. An administrator who cancels a statement (`pg_cancel_backend`) causes the same code. Code that checks only `TIMEOUT` misses it.
+- `TIMEOUT` means that this package stopped waiting. For a write, the server may or may not have done the work.
+- After a timeout nothing more is sent on that connection, and the rest of the call does not wait again.
+- When connecting fails, for whatever reason, this package cuts the connection before the call rejects, so no open connection is left behind.
+- `save` and `del` report the failure of one row in `err` as text only, without the `code`: `canceling statement due to statement timeout` for `57014` (in the language of the server), `query timeout` for `TIMEOUT`.
+
+What a failed call leaves behind, and whether it can be sent again ("interrupted" means that the connection broke):
+
+| Function | What failed | The data | What you get | Send it again? |
+|---|---|---|---|---|
+| all | constructing the driver, connecting (refused or no answer) | unchanged | rejects | yes |
+| `insert`, `insertBulk` | `BEGIN` or an `INSERT`: refused, interrupted, `57014` or no answer | unchanged, the transaction is rolled back | rejects with that error, or `query timeout` | yes; for a constraint error correct the data first |
+| `insert` | `COMMIT`: interrupted or no answer | **unknown**: all rows or none | rejects with the error of the connection, or `commit timeout` | yes, nothing is written twice; but `nInserted` can then be `0`, so do not use it to tell which rows are new |
+| `insertBulk` | `COMMIT`: interrupted or no answer | **unknown**: all rows or none | as above | read the table first; if the rows are there, sending them again rejects with a key conflict |
+| `save` | the read before the write of row k: refused, interrupted or no answer | the rows before k are written, row k and the later ones are not | the whole call rejects | yes; the rows already written are the same and are not written again |
+| `save` | the write of row k: refused or `57014` | row k is not written, the other rows are processed | row k is `ok: 0` with `err` | yes, only that row |
+| `save` | the write of row k: interrupted or no answer | row k is **unknown**, the rows before it are written, the later ones are not | last row: `ok: 0` with `err`; otherwise the whole call rejects | yes; it overwrites what others wrote to the same columns in the meantime |
+| `del` | row k: refused or `57014` | row k is not deleted, the other rows are processed | row k is `ok: 0` with `err` | yes |
+| `del` | row k: interrupted or no answer | row k is **unknown**, the later rows are not deleted | row k and every later row are `ok: 0` with `err` | yes, deleting twice does no harm |
+| `delAll` | refused or `57014` | nothing deleted | rejects | yes |
+| `delAll` | interrupted or no answer | **unknown**: every matching row or none | rejects | check first: rows added since then that match are deleted too |
+| `createTable` | refused | not created | rejects | depends on the reason; `42P07` means that the table exists |
+| `createTable` | interrupted or no answer | **unknown** | rejects | yes; if it was created you get `42P07` |
+| all writes | closing the connection, after the work was done | written | resolves as usual | not needed |
+
+What happens when several callers work on the same rows:
+
+| Calls | Result |
+|---|---|
+| two `insert` with the same primary key | exactly one of them reports `nInserted: 1`, also across processes |
+| `insert` and `insertBulk` with the same primary key | `insertBulk` rejects as a whole, or `insert` skips the row |
+| `insert` with a new primary key and a value that another unique column already has | rejects `23505`, nothing is written; only an existing **primary key** is skipped |
+| two batches that insert overlapping keys in opposite orders | one of them can reject with `40P01` (deadlock) and is rolled back; send it again |
+| two `save` of the same row, different columns | both changes are kept, because only the given columns are written |
+| two `save` of the same row, the same column | the later one wins. The package does not detect that a row changed since you read it; compare a version column yourself if you need that |
+| `save` while another caller deletes the row | the row is inserted again with the given columns only; with `{ autoInsert: false }` nothing is written and the result is `n: 0` |
+| `delAll` while another caller inserts a matching row | the new row can remain: the statement sees the table as it was when it started |
+| `select` with `useCache` while the same instance completes a write | later reads return the new rows. Writes of other instances, other processes or other programs are not noticed |
+| a write that ended with `TIMEOUT` and that the server completes later, with `useCache` | the old rows can stay in the cache until the next write of that instance |
+
 ## Condition (`find`) whitelist and `order`
 `select(find, order)` and `delAll(find)` take a MongoDB-style condition object and translate it to SQL: the checked copy is lowered to a dialect-neutral intermediate representation (`lowerFind` of wsemi, a shared layer with no imports) and the statement is built by [knex](https://knexjs.org), which is used **only to build SQL text** (no connection pool; connections, transactions, error objects and the extended query protocol stay with `pg`). The built statement is then verified token by token against the condition before it is sent, which ties the package to the text format knex produces: **`knex` is pinned to an exact version (`3.3.0`, no `^`)** so that an install never picks up a newer minor whose output format differs (every `select`/`delAll` would be rejected by the statement check). Before raising the pinned version run `unit-sqlbuild` and `node test/tools/pollutionSweep.mjs --all --protos --symbols`, and regenerate the contract assets (`test/tools/ir-snapshots.json`) if they change. Requires PostgreSQL 12 or later (tested on 17) and a UTF8 server encoding. `find` follows the **w-orm series condition whitelist**: its shape is checked by `cvOrmFind` of [wsemi](https://github.com/yuda-lyu/wsemi) (one shared implementation for the whole series) and only the checked fresh copy is used afterwards, then the PostgreSQL-specific limits and translations are applied. The check is the same for both functions, so a `find` that selects rows is the `find` that deletes them. **Anything outside the whitelist is rejected** with an `Error` (`invalid find: <reason> at [<path>]`) before a connection is made or any statement is sent, one `error` event is emitted, and no row is touched. Nothing is silently ignored.
 
@@ -695,14 +802,14 @@ This version applies the w-orm series condition whitelist to `select(find)` and 
 | `$and`/`$or` with more than 1000 items, `$in`/`$nin` with more than 10000 items (up to 65535 were accepted) | accepted | rejected (`array is too large`) | split the query |
 | a `Map`/`Set` whose prototype was set to `null`/`Object.prototype`: at the top level, or as an `$or`/`$and` element or operator object when it carries own condition keys (e.g. `Object.assign(Object.setPrototypeOf(new Map(), null), { name: 'aa' })`); a top-level `new Proxy({}, {})` | treated as a condition, or (at the top level without own keys, and the empty Proxy) as "all rows": `delAll` deleted every row. An empty such object inside `$or`/`$and` was already rejected | rejected | pass `{}` or a plain object |
 
-Added: `$eq`, and strings that start and end with `$` are now accepted as literals for equality, `$eq` and `$ne` (as elements of `$in`/`$nin` they already were). The text of the reasons in the error messages now comes from `cvOrmFind`; the prefix `invalid find: ` and the suffix ` at [<path>]` are unchanged, and `select` still rejects with an `Error` while `delAll` still rejects with the database message string for database errors.
+Added: `$eq`, and strings that start and end with `$` are now accepted as literals for equality, `$eq` and `$ne` (as elements of `$in`/`$nin` they already were). The text of the reasons in the error messages now comes from `cvOrmFind`; the prefix `invalid find: ` and the suffix ` at [<path>]` are unchanged, and database errors reach the caller as before (`delAll` rejected them as a string up to 1.0.108; later versions reject the error object).
 
 ## Breaking changes (knex SQL builder, column-name resolution)
 [mongo-sql](https://github.com/goodybag/mongo-sql) (last release 2023) is replaced by [knex](https://knexjs.org) as the SQL builder (knex is a dependency; mongo-sql is not). Connections, transactions, `queryMode: 'extended'` and the error objects/messages of PostgreSQL are unchanged. The table lists every behaviour change found by running the same input table (13491 cells: column types x operators x values, function names, system columns, primary keys, table names, order keys, write paths, time zones) against the previous version (1.0.33) and this one on PostgreSQL 17; there was no other difference in the result sets (`select` hits and `delAll` deletions) of inputs accepted by both versions.
 
 | Input | Before (1.0.33) | Now |
 |---|---|---|
-| a misspelled column that is a function name: `{ concat: { $ne: 'x' } }`, `to_json`, `to_jsonb`, `row_to_json`, `pg_typeof`, `quote_literal`, `num_nulls` ... | the function was applied to the whole row and the condition could match **every row** (`delAll` deleted all rows) | PostgreSQL reports the missing column (`42703`; `select` rejects with the `pg` error, `delAll` with its message string), nothing is deleted |
+| a misspelled column that is a function name: `{ concat: { $ne: 'x' } }`, `to_json`, `to_jsonb`, `row_to_json`, `pg_typeof`, `quote_literal`, `num_nulls` ... | the function was applied to the whole row and the condition could match **every row** (`delAll` deleted all rows) | PostgreSQL reports the missing column (`42703`; `select` and `delAll` reject with the `pg` error; `delAll` rejected its message string up to 1.0.108), nothing is deleted |
 | the system column names `ctid`, `tableoid`, `xmin`, `xmax`, `cmin`, `cmax` in `find`, `order`, `opt.pk`, `save(data, { autoInsert: false })` keys and `createTable` | resolved by PostgreSQL (the condition could match every row, or a type error) | rejected: `invalid find` / `invalid order` / `invalid data[k]` / `invalid createTable` / `invalid opt.pk`; a view output column with such a name is rejected too |
 | `$..$` strings (start and end with `$`) with `$gt` `$gte` `$lt` `$lte` | rejected | an ordinary literal |
 | `$..$` strings as **primary-key values** (`selectByPk`, `del`, `save`, `insert`, `insertBulk`) | invalid primary key (`null` / `ok: 0` / the batch was rejected) | an ordinary literal: it acts on the row whose key is that text. On a non-text key column it is a type error like any other mismatched string (`selectByPk` returns `null`, `del` reports `ok: 0`, `insert`/`insertBulk`/`save` reject with the PostgreSQL error; note that `save` writes record by record, so records before the failing one are already stored, as with any other mismatched key) |
@@ -718,7 +825,7 @@ Other changes:
 - Known limits: PostgreSQL 12 or later, UTF8 server encoding, views whose output columns are named like system columns are rejected; booleans are written as literals (`"b" IS TRUE`) for equality, `$ne` and the comparison operators but bound as parameters inside `$in`/`$nin` (so `{ s: { $in: [true] } }` on a text column can match `'true'` while `{ s: true }` is a type error), as before.
 
 ## Diagnostic output (`logDetail`, `funLog`) and error values
-The diagnostic output and the masking of credentials are implemented once, in `wsemi` (`getDiag`, `getDiagSecrets`, `maskDiagText`, `maskDiagCopy`, `maskDiagErr`, `getDiagBriefErr`; see their JSDoc for the exact rules). This package only declares what is secret (the connection string, the user name and the password), which error codes and class names are allowed in the summary, and where it calls them. The package writes to the console in three situations only: a listener of the `change` or `error` event threw (the exception is swallowed, it never changes the result of the operation), the connection of an operation was interrupted after it had been established (`client error`, see below), and closing the connection failed after a write operation had already been decided (`client end failed`, see "No rejection after the commit" below). All of its output goes through `getDiag` (nothing else in `src` writes to the console, `process.stdout`/`process.stderr` or `process.emitWarning`). **By default only a fixed label and a summary without personal data are printed** (no data values, ids, user identities, text of the exception, backend error text or connection credentials). The options have the same names and meaning as in `w-serv-orm`, `w-orm-reladb` and `w-serv-webdata`:
+The diagnostic output and the masking of credentials are implemented once, in `wsemi` (`getDiag`, `getDiagSecrets`, `maskDiagText`, `maskDiagCopy`, `maskDiagErr`, `getDiagBriefErr`; see their JSDoc for the exact rules). This package only declares what is secret (the connection string, the user name and the password), which error codes and class names are allowed in the summary, and where it calls them. The package writes to the console in three situations only: a listener of the `change` or `error` event threw (the exception is swallowed, it never changes the result of the operation), the connection of an operation was interrupted after it had been established (`client error`, see below), and closing the connection failed or got no answer (`client end failed`, see [Breaking changes (no reject after the database has committed)](#breaking-changes-no-reject-after-the-database-has-committed)). All of its output goes through `getDiag` (nothing else in `src` writes to the console, `process.stdout`/`process.stderr` or `process.emitWarning`). **By default only a fixed label and a summary without personal data are printed** (no data values, ids, user identities, text of the exception, backend error text or connection credentials). The options have the same names and meaning as in `w-serv-orm`, `w-orm-reladb` and `w-serv-webdata`:
 
 | Option | Type | Effect |
 |---|---|---|
@@ -734,7 +841,7 @@ What is printed by default:
 | a `change` listener threw | `change handler threw { mode: 'insert', errType: 'Error' }` | `mode`: the operation (`insert`, `insertBulk`, `save`, `del`, `delAll`). `errType`: `string`, `number`, `null`, `object`, ... for values that are not an `Error`; for an `Error` the name of its class only if it is a built-in error class (`Error`, `TypeError`, `RangeError`, `SyntaxError`, `ReferenceError`, `EvalError`, `URIError`, `AggregateError`) or `DatabaseError`, otherwise `Error` (class names of your own may carry identifiers; an error that sets its own `name` is not listed under that name: the name of its constructor is compared with the declared `DatabaseError` instead, so the `DatabaseError` of `pg`, whose `name` is `'error'`, is listed as `DatabaseError`, and any other error that sets its own `name` is listed as `Error`). `errCode`: present only when the own property `code` is on a fixed list (Node system error names such as `ECONNREFUSED`, a few Node/TLS codes such as `ERR_INVALID_URL`, and PostgreSQL SQLSTATE codes such as `23505`); numbers and any other text are left out. |
 | an `error` listener threw | `error handler threw { mode: 'select', errType: 'Error' }` | the same, `mode` is any operation that can fail (`createTable`, `select`, `selectByPk`, `insert`, `insertBulk`, `save`, `del`, `delAll`) |
 | the connection of an operation was interrupted after it had been established (the backend terminated the session, for example `pg_terminate_backend`, a server restart or `idle_session_timeout`; or the network closed the connection) | `client error { mode: 'select', errType: 'DatabaseError', errCode: '57P01' }` (printed once per `error` event of the driver; the backend's message is followed by the driver's own `Connection terminated unexpectedly`, so a second line with `errType: 'Error'` may follow) | the same, `mode` is the operation that owns the connection. The text of the exception is not printed (`logDetail`: masked copy; `funLog`: `detail`). |
-| closing the connection failed after a write operation had already been decided (`createTable`, `insert`, `insertBulk`, `save`, `del`, `delAll`; the call still resolves with its result) | `client end failed { mode: 'insert', errType: 'Error', errCode: 'ECONNRESET' }` | the same fields as `client error`; no `error` event is emitted. |
+| closing the connection failed, or got no answer for 5 seconds (all eight functions; the call keeps its own result, or its own error when it failed) | `client end failed { mode: 'insert', errType: 'Error', errCode: 'ECONNRESET' }` | the same fields as `client error` (`errCode` is `TIMEOUT` when there was no answer); no `error` event is emitted for the close. |
 
 The summary is built only from these fixed words, so it is printed as is (it is not searched for credentials: blanking a fixed word would let the gap reveal a short password).
 
@@ -745,7 +852,7 @@ The detail is a copy: the objects of the caller are never changed, getters and m
 ### Error values that leave the package
 A reject value, the message argument of the `error` event and the `err` of a failed row of `save` and `del` come from the backend or the driver (or, for the arguments of `insert` and the like, from getters of your own objects). Such a value that contains a connection credential (the whole URL, the password, `user:password`, the part of a malformed URL that the driver echoes, and so on) is replaced by a masked copy: an object of the same class, with `code`, `severity` and the other non-secret fields kept and the credential in `message` (and in other string fields) replaced by `***`. A value without a credential is the original object (identity unchanged). The user name alone and your data values are not masked there (only credentials are). A password of fewer than 4 characters is not masked in these values.
 
-Messages that this package composes itself from fixed words (`invalid find: ...`, `invalid id: ...`, `invalid createTable: ...`, `can not select by ...`) are never masked: blanking a fixed word would let the gap reveal a short password.
+Messages that this package composes itself from fixed words (`invalid find: ...`, `invalid id: ...`, `invalid createTable: ...`, `can not select by ...`, `query timeout`, `query returned no result`, `unknown error`, ...) are never masked: blanking a fixed word would let the gap reveal a short password.
 
 **Breaking changes (diagnostic output and error values)**:
 1. When a `change` or `error` listener throws, the console used to get `console.log(error)`: the whole exception with its message and stack, which may contain data values, ids and credentials. **Now** the console gets the label and summary above. To get the details add `logDetail: true`, or take the full detail from `funLog`:
@@ -761,7 +868,7 @@ let wo2 = WOrmPostgresql({ url, db, cl, funLog: (label, safe, detail) => myLogge
 4. The masked copy follows `wsemi` `maskDiagCopy`: `Map` and `Set` are copied (with masked content) instead of `'[Object]'`, `RegExp` and `Promise` are shown as `'[RegExp]'` and `'[Promise]'`; values under key names such as `password`, `token`, `authorization` are `***` as a whole; circular references are `'[Circular]'`; the limits are depth 8 and 5000 nodes (were 6 and 2000); a copy no longer throws an internal exception per node (which made the old copy of a large object much slower). A `funLog` that returns a thenable that is not a native promise is no longer called through `then`.
 5. Requires `wsemi` 1.9.33 or later (from this version `getDiagBriefErr` also compares the constructor name with the declared class names, which is what lists the `DatabaseError` of `pg` as `DatabaseError`).
 6. **The return contract is otherwise unchanged**: what every operation resolves or rejects with, the payload of the `change` and `error` events and their timing are the same as before (checked against values recorded from the previous version, with and without the options and with throwing listeners), except for the credentials in the values of item 2.
-7. Not covered (the caller decides): echoes of the caller's own input inside this package's messages (a column name that is not allowed is quoted in `invalid find`/`invalid order`, to point at the position; the former `obj[<the value>] is not an effective object` and `can not select by find[...]|pk[...]` are now fixed words, see *Breaking changes (per-input result of `insert`, `createTable` types, fixed wording)*; the message of an exception thrown by a getter or `Proxy` trap of your own `find`), the `data` argument of the `error` event (your input), a user name that is on its own in a message, and a password of fewer than 4 characters. `pg` already replaces the input of its own `Invalid URL` error by `*****REDACTED*****`; that error comes from the connection step of the operation, so it rejects without an `error` event, as before. Output of the libraries themselves is not routed through the package: `pg-connection-string` raises one `process.emitWarning` (fixed text) when the URL asks for `sslmode=prefer|require|verify-ca`, knex has fixed-text warnings that the whitelisted inputs cannot reach, and the `DEBUG` environment variable (`DEBUG=knex:*`) makes knex print SQL with its bound values to stderr; do not set it in production.
+7. Not covered (the caller decides): echoes of the caller's own input inside this package's messages (a column name that is not allowed is quoted in `invalid find`/`invalid order`, to point at the position; the former `obj[<the value>] is not an effective object` and `can not select by find[...]|pk[...]` are now fixed words, see *Breaking changes (per-input result of `insert`, `createTable` types, fixed wording)*; the message of an exception thrown by a getter or `Proxy` trap of your own `find`), the `data` argument of the `error` event (your input), a user name that is on its own in a message, and a password of fewer than 4 characters. `pg` already replaces the input of its own `Invalid URL` error by `*****REDACTED*****`; that error rejects with one `error` event, like any other failure to connect (up to 1.0.108 there was no event). Output of the libraries themselves is not routed through the package: `pg-connection-string` raises one `process.emitWarning` (fixed text) when the URL asks for `sslmode=prefer|require|verify-ca`, knex has fixed-text warnings that the whitelisted inputs cannot reach, and the `DEBUG` environment variable (`DEBUG=knex:*`) makes knex print SQL with its bound values to stderr; do not set it in production.
 
 ## Breaking changes (connection interruption, transaction statements)
 1. **A connection that the backend or the network interrupts after it was established no longer terminates the process.** The driver (`pg`) reports such an interruption as an `error` event of the client when no statement is running on it (between the connection and the first statement, between the statements of `insert`/`insertBulk`, while the connection is being closed, for example because the event loop was busy when the server sent its `terminating connection due to administrator command`). The package did not listen to that event, so it was an uncaught exception: the process ended and the backend's error text went to `stderr`. Every connection now has an `error` listener from the moment it is created: the event is absorbed and printed as the safe summary described above (`client error { mode, errType, errCode }`, to the standard output like the other diagnostics; no text of the exception, so no backend text and no credentials; `logDetail` and `funLog` behave as for the other labels). **Nothing is printed to `stderr` by the package any more, and your process keeps running.** Check for a program that relied on the crash (a supervisor that restarts the process after it) or on the text on `stderr`.
@@ -778,11 +885,11 @@ Every function opens its own connection and closes it at the end. Before, a fail
 | `save` | every record's statements are settled and the batch did not fail as a whole (a record's own failure stays `ok: 0` with `err`) | resolves the per-record results, emits `change` |
 | `del` | same as `save` | resolves the per-record results, emits `change` |
 | `delAll` | the `DELETE` statement succeeded | resolves `{ n, nDeleted, ok }`, emits `change` |
-| `select`, `selectByPk` (reads, not part of this change) | no commit point | **unchanged**: a failing close rejects |
+| `select`, `selectByPk` | the rows were received | resolves the rows (since the version after 1.0.108; before, a failing close rejected) |
 
 - The failure goes to the diagnostic output described above, with the label `client end failed` and the safe summary `{ mode, errType, errCode }` (no text of the exception; `logDetail` and `funLog` behave as for the other labels, and a credential in the details is masked). **No `error` event** is emitted for it (the operation did not fail).
-- A failure **before** the commit is unchanged: the call rejects with its own failure, one `error` event, and nothing is written. If the operation failed and the close also fails, the error of the close still replaces the original error and no `error` event is emitted for it, as before (this change does not touch that case; the failures of `save` and `del` that stay inside a record's own `ok: 0` do not count as a failed operation).
-- Known limit that cannot be removed: when the acknowledgement of `COMMIT` itself is lost on the way (the server committed, the client never received the answer), the `COMMIT` statement rejects and the caller cannot tell whether the rows are there; read the table before retrying when the call rejects with a connection error.
+- A failure **before** the commit rejects with its own error and one `error` event. If closing the connection fails too, the call still rejects with its own error, and the failure of the close is only diagnosed (up to 1.0.108 the error of the close replaced the original one, without an `error` event).
+- Known limit that cannot be removed: when the acknowledgement of `COMMIT` itself is lost on the way (the server committed, the client never received the answer), the `COMMIT` statement rejects and the caller cannot tell whether the rows are there; see [Timeouts, retries and concurrent calls](#timeouts-retries-and-concurrent-calls) for what to do.
 
 ## Inputs that cannot be read, and the primary key that is given (w-orm series rule)
 An input is *unreadable* when merely looking at it throws: a revoked `Proxy`, an object whose `Symbol.toStringTag` getter throws, a `Proxy` whose `ownKeys` (or `get`) trap throws, an array whose `length` or `[0]` throws. The judging functions of [wsemi](https://github.com/yuda-lyu/wsemi) answer `false` for such a value without throwing, so the package used to take it for "not data" or "not given", which hid the caller's mistake. Now, after a judging function has answered `false`, wsemi `chkReadable` tells an unreadable input from a readable one of the wrong type, and an unreadable input is rejected through the failure channel the entry already had, with a fixed message that never repeats the value or the text of the original exception:

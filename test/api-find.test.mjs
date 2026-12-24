@@ -6,7 +6,7 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 
 
 //條件(find)與排序(order)之轉譯與 reject 測試. 真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫.
-//規格句見 CLAUDE_rulebook.md 開頭(S1–S8), 摘要:
+//規格句見 sgud/rule/rulebook.md 開頭(S1–S8), 摘要:
 //  S1 同一 find 於 select 命中之數據, 即 delAll 刪除之數據
 //  S2 不支援之運算子與無法轉譯之值必須 reject(整批性錯誤), 不得靜默忽略, 改變語意或擴大刪除範圍
 //  S3 恆真恆假須明確, 不得因條件清單恰為空或某值為 undefined 而成為刪全表({} 或未給 find 刻意為全部)
@@ -374,7 +374,7 @@ describe('find: unsupported or untranslatable must reject (S2 S3 S5)', function(
     })
 
     //欄名不存在或大小寫變體: 檢核不查 schema, 由資料庫回報(設計限制); 仍須 reject 且資料不變.
-    //select 以 PG 錯誤物件 reject(SQLSTATE 42703 undefined_column), delAll 以字串(err.message, 既有 Q10)reject, 各發 1 次 error 事件(行為變更 4、7、9)
+    //select 與 delAll 皆以 PG 錯誤物件 reject(SQLSTATE 42703 undefined_column), 各發 1 次 error 事件(行為變更 4、7、9)
     let dbRej = [
         ['nonexistent column', () => ({ nocol: 1 })],
         ['case variant column', () => ({ Name: 'aa' })],
@@ -396,7 +396,7 @@ describe('find: unsupported or untranslatable must reject (S2 S3 S5)', function(
             assert.strictEqual(rd.ok, false) //S2
             assert.ok(rs.e instanceof Error && rs.e.code === '42703', `select: ${rs.e && rs.e.code} ${rs.e && rs.e.message}`) //行為變更 4 欄不存在由 PG 回報
             assert.ok(/does not exist/.test(rs.e.message), rs.e.message) //行為變更 7
-            assert.ok(typeof rd.e === 'string' && /does not exist/.test(rd.e), `delAll: ${rd.e}`) //Q10 delAll 之 DB 錯誤為字串
+            assert.ok(rd.e instanceof pg.DatabaseError && rd.e.code === '42703' && /does not exist/.test(rd.e.message), `delAll: ${rd.e && rd.e.message}`)
             assert.deepStrictEqual(await remain(), ALL) //資料不變
             assert.deepStrictEqual(evs, ['select', 'delAll']) //S5 各發一次
         })
@@ -676,15 +676,20 @@ describe('find: useCache (S8)', function() {
         let d = await wo.select({ $and: [{ name: 'aa' }] }, { time: 'desc' })
         assert.deepStrictEqual(d.map((x) => x.time), [4]) //S8 order 不同即不同快取鍵
     })
-    it('should keep legacy reject types: select rejects with Error, delAll with the db message string (Q10, unchanged)', async function() {
+    it('select and delAll reject a database error the same way: the original DatabaseError with its code; the error event carries the same message as a string', async function() {
         await reset()
         let wo = mk()
+        let evs = []
+        wo.on('error', (m, d, e) => evs.push([m, e]))
         let rs = await settle(wo.select({ nocol: 1 }))
         let rd = await settle(wo.delAll({ nocol: 1 }))
         assert.strictEqual(rs.ok, false)
         assert.strictEqual(rd.ok, false)
-        assert.ok(rs.e instanceof Error)
-        assert.strictEqual(typeof rd.e, 'string') //既有行為, 不改以免破壞呼叫端; 新檢核之錯誤(invalid find)一律為 Error
+        for (let e of [rs.e, rd.e]) {
+            assert.ok(e instanceof pg.DatabaseError, String(e))
+            assert.strictEqual(e.code, '42703')
+        }
+        assert.deepStrictEqual(evs, [['select', rs.e.message], ['delAll', rd.e.message]])
     })
     it('should clear cache by delAll and not return deleted rows', async function() {
         await reset()
@@ -926,7 +931,7 @@ describe('find: column names equal to a function name or to the table name are r
                 assert.strictEqual(rs.ok, false) //行為變更 4: 不再對全表成立
                 assert.ok(rs.e instanceof Error && rs.e.code === '42703', `select: ${rs.e && rs.e.code} ${rs.e && rs.e.message}`)
                 assert.strictEqual(rd.ok, false)
-                assert.ok(typeof rd.e === 'string' && /does not exist/.test(rd.e), `delAll: ${rd.e}`) //Q10 字串
+                assert.ok(rd.e instanceof pg.DatabaseError && rd.e.code === '42703' && /does not exist/.test(rd.e.message), `delAll: ${rd.e && rd.e.message}`)
                 assert.deepStrictEqual(evs, ['select', 'delAll']) //S5 各恰 1 次
                 assert.strictEqual(await countF(), 3) //資料不變
             })
@@ -1021,7 +1026,7 @@ describe('find/order: system column names are rejected before any connection (be
             st.restore()
         }
         assert.ok(rs.e instanceof Error && rs.e.code === '42703', `select: ${rs.e && rs.e.message}`) //行為變更 3: oid 不拒, 由 PG 決定
-        assert.ok(typeof rd.e === 'string' && /does not exist/.test(rd.e), `delAll: ${rd.e}`)
+        assert.ok(rd.e instanceof pg.DatabaseError && rd.e.code === '42703' && /does not exist/.test(rd.e.message), `delAll: ${rd.e && rd.e.message}`)
         assert.strictEqual(st.nCtor, 2)
         assert.deepStrictEqual(await remain(), ALL)
     })
