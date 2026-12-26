@@ -73,7 +73,7 @@ let scramReply = (n, body) => {
 
 
 /**
- * 各語句之預設成功回應: 寫入1列, save之INSERT ... RETURNING為插入, 查詢為0列
+ * 各語句之預設成功回應: 寫入1列, save之INSERT ... RETURNING為插入、UPDATE ... RETURNING為內容已改變, 查詢為0列
  *
  * @param {String} sql 輸入語句文字
  * @returns {Object} 回傳回應
@@ -83,7 +83,7 @@ export let okAct = (sql) => {
         return /RETURNING/.test(sql) ? { rows: [{ inserted: true }], tag: 'INSERT 0 1' } : { tag: 'INSERT 0 1' }
     }
     if (/^update/i.test(sql)) {
-        return { tag: 'UPDATE 1' }
+        return { rows: [{ modified: true }], tag: 'UPDATE 1' }
     }
     if (/^delete/i.test(sql)) {
         return { tag: 'DELETE 1' }

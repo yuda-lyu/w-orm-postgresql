@@ -14,6 +14,8 @@
 | **逾時:資料庫或網路不回應時,每次呼叫於期限內落定**(`opt.connectTimeoutMs` 預設 30 秒、`opt.queryTimeoutMs` 預設 5 分鐘〔每句,由伺服器之 `statement_timeout` 執行,客端多 5 秒為後備〕、關閉 5 秒;伺服器取消者 `57014` 確定未生效,客端逾時者 `code` 為 `TIMEOUT` 而寫入結果不明;逾時即銷毀 socket,其後之語句不再各等一次;連線階段以任何原因失敗〔認證失敗、機制或 TLS 不受支援等〕者亦先銷毀 socket 再拋原錯誤) | R24 | `unit-timeout`(真驅動對本機假伺服器,T1–T9;`test/tools/fakePgServer.mjs`、`timeoutScenario.mjs`、`connFailScenario.mjs`)、`api-write-safety`〈a statement that waits longer than …〉(真 PostgreSQL:鎖等待、上限之優先序) | **完成(2026-12-24 op1534),待主控複審與發布**;README〈Timeouts, retries and concurrent calls〉 |
 | **關閉連線失敗不影響操作之結果**(pg1205b 起寫入成功者,op1534 起八個函數皆是:`pgClose(client, mode)` 永不拋錯,失敗走診斷 `client end failed`;操作已失敗者 reject 自身之錯誤並發 1 次 `error` 事件;讀取類回已收到之列) | R23、R18 站點 4、22 | `unit-end-after-write`(E1–E5)、`unit-diagerr`(F4)、`unit-diaglog`(`diag(` 恰 4 站)、`unit-timeout`(T3)、`api-returnlist-pk`(M6,真 PostgreSQL) | **完成(2026-12-24 op1534),待主控複審與發布** |
 | **失敗與事件之回報形狀**(op1534:一律以錯誤物件 reject〔含 `delAll`、`createTable`〕;事件訊息與逐筆 `err` 恆為非空字串,取不到者 `unknown error`,`AggregateError` 自身有訊息者只取之、無訊息者為其各項之訊息;建構驅動失敗同連線失敗通道;驅動未送出之語句為失敗 `query returned no result`;`change` 之 `res` 為複本;`save` 之 `autoInsert` 只有 `false` 關閉) | R25、R24 S60、R18 站點 1、15、16 | `unit-diagerr`(F1、F3、F7、F8)、`unit-end-after-write`(E6、E7)、`unit-readable-probe`(autoInsert)、`unit-clienterr`(C2)、`api-diaglog` | **完成(2026-12-24 op1534),待主控複審與發布** |
+| **一批之列、`undefined` 欄、`save` 之內容相同**(統一規格 2026-12-26 增訂:`[{}]` 為一列沒有主鍵之資料;空批仍檢核 `option`;同批同主鍵依序套用;`undefined` 欄視為未給;`nModified` 以存入後之內容判定,由資料庫以記錄比對,相同者不執行更新;給定之欄整個取代現值) | R26(S65–S67)、R27(S68–S71)、B73–B76 | `unit-rowinput`、`api-write-safety`、`unit-cvwrite`、`unit-readable-probe`、`unit-cache-race` | **完成(2026-12-26),待主控複審與發布** |
+| **位元組值、Blob、JSON 欄收到陣列**(列之第一層欄位值:`ArrayBuffer`、`SharedArrayBuffer` 換為同一段記憶體之 Buffer 再送出與比對;`Blob`、`File` 以固定詞彙拒絕;`json`、`jsonb` 欄之陣列以 JSON 文字送出,欄位型別只在有陣列值時於同一連線多查一句;`json`、`jsonb` 欄之字串一律送出,由資料庫判定) | R28(S72–S74)、R26、B77–B80 | `unit-rowinput`、`unit-cvwrite`、`unit-diagerr`(F7b)、`api-write-safety`〈write: bytes, Blob, and arrays in JSON columns (R28)〉 | **完成(2026-12-26),待主控複審與發布** |
 | **快取不放回舊值**(op1534:`cacheGen` 世代計數;`save`、`del` 逐筆事件之前即清快取) | R4 | `unit-cache-race`(G1–G4) | **完成(2026-12-24 op1534),待主控複審與發布** |
 | **`createTable` 型別推定**(pg1205:int32 外 int64 內〔開區間,不含 ±2^63;`String(-(2**63))` 為 `-9223372036854776000` 逾 int64 下界〕`BIGINT`;逾 int64〔含 ±2^63〕、±Infinity、NaN、非整數 `DOUBLE PRECISION`;真 Date `TIMESTAMPTZ`〔無效 Date 於 createTable 即 `invalid createTable: invalid date value at [i]`〕;ISO 字串須為實際存在之時刻才 `TIMESTAMPTZ`,其餘字串 `TEXT`;BIGINT 讀回為字串) | R21 | `unit-createtable-types`(Y1–Y6)、`api-returnlist-pk`(T1 型別對照真資料庫) | **完成(2026-12-15),待主控複審與發布**;README〈`createTable` column types〉已載 |
 | **訊息不回顯呼叫端輸入**(pg1205:`obj[<值>] is not an effective object` → `invalid createTable: sample is not an effective object`;`can not select by find|pk[…]` → `can not select by find|pk`;欄名與運算子名之定位資訊維持) | R22 | `unit-createtable-types`(Y5)、`unit-diagerr`、`unit-readable-align`、`unit-readable-probe`、`test/tools/diagGolden.json`(4 字串改為固定詞彙,意圖內之變化) | **完成(2026-12-15),待主控複審與發布** |
@@ -28,7 +30,7 @@
 ## R18 診斷輸出現況(第 153 項、第 161 項)
 
 - `src/getDiag.mjs` 已刪;實際 console 出口只有 wsemi 之 `getDiag`;本套件之 `diag(` 站點 4 處(`emitChange`/`emitError` 之 catch:`change handler threw`、`error handler threw`;`pgClient` 之 `client error`〔第 162 項〕;`pgClose` 之 `client end failed`〔pg1205b,R23〕),safe 為 `{ mode, ...diag.brief(e) }`,預設 stdout `console.log`;`logDetail:true` 輸出 `console.log(label, 遮罩後細節)`;`funLog(label, safe, detail)` 取代 console.
-- 驅動呼叫(`new PgClient`、`connect`、`query`、`end`)經 `pgClient`、`pgConnect`、`pgRun`、`pgEnd` 接縫,外來值於接縫經 `diag.err`(程式碼 2 處:`pgClient`、`pgWait`);使用端程式碼拋出之值(`cloneDeep`、`createTable` 讀樣本)自第 557 項對齊輪起轉固定詞彙(站點 7、8、21),不經 `diag.err`;本套件自身之固定詞彙錯誤不遮.站點全集與處置見規則帳本 R18 站點表(22 列,無空白格;pg1205b 增站點 22).
+- 驅動呼叫(`new PgClient`、`connect`、`query`、`end`)經 `pgClient`、`pgConnect`、`pgRun`、`pgEnd` 接縫,外來值於接縫經 `outErr`(程式碼 2 處:`pgClient`、`pgWait`;其內 `diag.err` 遮值,並記下「原值之文字再遮罩」供 `error` 事件與逐筆 `err` 使用,兩者因此一致);使用端程式碼拋出之值(`cloneDeep`、`createTable` 讀樣本)自第 557 項對齊輪起轉固定詞彙(站點 7、8、21),不經 `diag.err`;本套件自身之固定詞彙錯誤不遮.站點全集與處置見規則帳本 R18 站點表(22 列,無空白格;pg1205b 增站點 22).
 - 回傳契約:無憑證之值與修改前相同,`diagGolden.json` 未重產且全綠;含憑證者(PG-R3:畸形網址之 `getaddrinfo ENOTFOUND <片段>`、後端回顯等於密碼之資料值)為預期之行為變化,README〈Breaking changes〉已載.
 - README 已含〈Diagnostic output (`logDetail`, `funLog`) and error values〉與〈Breaking changes (diagnostic output and error values)〉;JSDoc 已更新.
 
@@ -53,6 +55,22 @@
 - **`save` 之更新不偵測他人之改動**(同一列同一欄後寫者勝,無版本欄比對)、**`del`、`save` 逐筆之 `err` 只有文字而無 `code`**:為現行契約,README〈Timeouts, retries and concurrent calls〉已載;是否擴充屬另案.
 
 ## 最近一次驗證
+
+位元組值、Blob、JSON 欄收到陣列、錯誤文字取自原值(2026-12-26;R28、R26、R18):
+
+- 全套 `npm test`(含需 docker 之 `api-` 檔):4998 passing/0 failing/610 pending(`npm test --silent -- --no-parallel`,wsemi 1.9.127).下一段之全套數字為本次改動之前所得.
+- 以尚未發布之 wsemi 1.9.128 跑本次改到之測試檔:單元四檔 512 passing、`api-write-safety` 191 passing,皆 0 failing.
+- 修前紅(改前 `src` 搭現行測試):單元三檔 447 案中 108 紅,`api-write-safety` 之 R28 18 案全紅;逐點改回 24 項全數轉紅(其中「文字取自遮罩後之值」只在 wsemi 1.9.128 有差異,以該版轉紅).
+- 改前與改後以同一批輸入比對 2610 組(真 PostgreSQL):2396 組相同,214 組為本次規格所要求之差異,其餘 0 組不同.
+- eslint(`src`、`test`)0.
+
+一批之列、`undefined` 欄、`save` 之內容相同(2026-12-26;R26、R27):
+
+- 全套(27 個測試檔逐檔執行,含需 docker 之 `api-` 檔):4853 passing、610 pending、0 failing;以尚未發布之 wsemi 1.9.128 再跑一次,數字相同(pending 與歷來相同).下一段之全套數字為本次改動之前所得.
+- 修前紅(改前 `src` 搭現行測試):單元 222 案中 37 紅,`api-write-safety` 173 案中 12 紅;逐點改回 24 項全數轉紅.
+- 同值再存(76 組欄型與值 × `autoInsert` 兩值,真 PostgreSQL):`nModified` 為 1 者由 94 組降為 0 組.
+- 改前與改後以同一批輸入比對 1620 組:1544 組相同,76 組為上述規格所要求之差異,其餘 0 組不同;儲存內容與呼叫端輸入 0 處不同.
+- eslint(`src`、`test`)0.
 
 連線失敗即中斷連線、事件訊息不附加 `AggregateError` 各項(2026-12-25;R24 S64、R25 S61,另補 R25 S62 之 E7 與 R4 之 G4 兩組測試):
 

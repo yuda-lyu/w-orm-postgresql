@@ -239,14 +239,13 @@ describe('option of insert and save (S32, S33, S34, S35, S37)', function() {
         }
     })
 
-    it('order of reads is unchanged: insert reads option first (rejects), save reads it after the data check (invalid data returns [] first)', async function() {
+    it('option is checked also when data has no row: insert and save both reject and do not connect (R27)', async function() {
         let a = mk()
         let r = await collectOp(a.w, (w) => w.insert(5, revoked()))
         expectRejectIn(r, 'insert', UNREADABLE('option'), a.Fake)
         let b = mk()
         let r2 = await collectOp(b.w, (w) => w.save(5, revoked()))
-        assert.deepStrictEqual(r2.ok, [])
-        assert.strictEqual(r2.evs.length, 0)
+        expectRejectIn(r2, 'save', UNREADABLE('option'), b.Fake)
     })
 
     it('save: the value of option.autoInsert is not passed through a judgment function, so it is not probed (it is only compared with false)', async function() {
@@ -282,7 +281,7 @@ describe('option of insert and save (S32, S33, S34, S35, S37)', function() {
                     if (/^insert/i.test(t)) {
                         return { rows: [{ inserted: rows.length === 0 }], rowCount: 1 }
                     }
-                    return { rows: [], rowCount: 1 }
+                    return { rows: [{ modified: true }], rowCount: 1 }
                 },
             })
             let F = mkF([])

@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#hasArray">hasArray</a></li><li><a href="global.html#hasBlob">hasBlob</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li></ul>
     
 </nav>
 
@@ -208,7 +208,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line73">line 73</a>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line76">line 76</a>
     </li></ul></dd>
     
 
@@ -343,7 +343,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line23">line 23</a>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line26">line 26</a>
     </li></ul></dd>
     
 
@@ -980,6 +980,165 @@
 
     
 
+    <h4 class="name" id="bytesToBuffer"><span class="type-signature"></span>bytesToBuffer<span class="signature">(row)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>將一筆數據第一層之ArrayBuffer與SharedArrayBuffer換為同一段記憶體之Buffer(R28)</p>
+<p>驅動以Buffer送出型別陣列與DataView所指之範圍, 故不在此處置; ArrayBuffer與SharedArrayBuffer則被當成一般物件而送出{}.</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line257">line 257</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>row</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入數據物件</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳數據物件, 沒有此類值者為原物件, 否則為新物件</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="cvColumn"><span class="type-signature"></span>cvColumn<span class="signature">(k)</span><span class="type-signature"></span></h4>
 
     
@@ -1161,7 +1320,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line169">line 169</a>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line344">line 344</a>
     </li></ul></dd>
     
 
@@ -1896,7 +2055,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line45">line 45</a>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line48">line 48</a>
     </li></ul></dd>
     
 
@@ -2483,7 +2642,7 @@
 
     
 
-    <h4 class="name" id="genConflict"><span class="type-signature"></span>genConflict<span class="signature">(pk, row<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {String}</span></h4>
+    <h4 class="name" id="genConflict"><span class="type-signature"></span>genConflict<span class="signature">(pk, row<span class="signature-attributes">opt</span>, alias<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {String}</span></h4>
 
     
 
@@ -2496,13 +2655,16 @@
     <dd class="tag-description"><ul class="dummy"><li><p>產生ON CONFLICT子句(主鍵衝突時更新或跳過)</p>
 <p>更新欄為該筆數據將被INSERT(同colsOf)且非主鍵之欄: ON CONFLICT (&quot;pk&quot;) DO UPDATE SET &quot;k&quot; = EXCLUDED.&quot;k&quot;, ...;
 值為undefined之鍵不在INSERT欄單內, 不更動既有欄亦不被引用; 無更新欄(或未給數據)時為DO NOTHING.
-主鍵名與欄名皆以quoteKey引用.</p></li></ul></dd>
+主鍵名與欄名皆以quoteKey引用.</p>
+<p>給予alias者另加WHERE: 更新欄之現值與EXCLUDED(已依欄位型別轉換, 即存入後之內容)全部相同者不更新, 語句亦不回傳該列.
+以記錄之*&lt;&gt;比對其內部表示而不用IS DISTINCT FROM: 後者依型別之相等運算子, 沒有該運算子之型別(json、point、xml等)使語句失敗,
+且視citext之'A'與'a'、numeric之1.5與1.50為相同而遺失更新; <em>&lt;&gt;只在內容完全相同時才判為相同. 須轉型為record: ROW與ROW直接比對時</em>&lt;&gt;作用於各欄型別而不存在.</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line154">line 154</a>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line170">line 170</a>
     </li></ul></dd>
     
 
@@ -2566,6 +2728,8 @@
         
 
         
+        <th>Default</th>
+        
 
         <th class="last">Description</th>
     </tr>
@@ -2599,6 +2763,10 @@
                 </td>
             
 
+            
+                <td class="default">
+                
+                </td>
             
 
             <td class="description last"><p>輸入主鍵名</p></td>
@@ -2634,8 +2802,52 @@
             
 
             
+                <td class="default">
+                
+                </td>
+            
 
             <td class="description last"><p>輸入數據物件, 未給時為DO NOTHING</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>alias</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>''</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入資料表別名, 須與genInsert所給者相同, 空字串者不加WHERE</p></td>
         </tr>
 
     
@@ -2718,7 +2930,7 @@
 
     
 
-    <h4 class="name" id="genInsert"><span class="type-signature"></span>genInsert<span class="signature">(table, rows)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+    <h4 class="name" id="genInsert"><span class="type-signature"></span>genInsert<span class="signature">(table, rows, alias<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -2736,7 +2948,619 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line109">line 109</a>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line113">line 113</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>table</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入表名(依quoteTable規則引用, 可含schema)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>rows</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Array</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入數據物件陣列</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>alias</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>''</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入資料表別名, 供ON CONFLICT之WHERE引用現值, 空字串者不加</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-throws">Throws:</h5>
+
+        
+
+<dl>
+    <dt>
+        <div class="param-desc usertext">
+        <p>沒有任何可寫入之欄位時拋出Error('no column to insert'); 欄名含NUL或孤立代理字元時拋出Error('invalid data key: ...')</p>
+        </div>
+    </dt>
+    <dd></dd>
+    <dt>
+        <dl class="param-type">
+            <dt>
+                Type
+            </dt>
+            <dd>
+                
+<span class="param-type">Error</span>
+
+
+
+            </dd>
+        </dl>
+    </dt>
+    <dd></dd>
+</dl>
+
+
+    
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳{query,values}</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="genUpdate"><span class="type-signature"></span>genUpdate<span class="signature">(table, pk, pkv, cols, isKnown<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>產生save(autoInsert為false)之語句(參數化): 只更新既有列, 並回報存入後之內容是否改變</p>
+<p>回傳列之modified: 更新前後之內容不同為true. 沒有回傳列者為主鍵不存在.
+新值須經欄位型別轉換後才能與現值比對, 於WHERE內無從取得, 故內容相同者仍執行更新, 只於RETURNING比對(比對方式同genConflict).
+更新前之值由FROM內之子查詢取得並以FOR NO KEY UPDATE鎖定(與UPDATE非主鍵欄相同之鎖), 他方正在更新同一列時待其完成後取其最新值.</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line213">line 213</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>table</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入表名(依quoteTable規則引用, 可含schema)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>pk</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入主鍵名</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>pkv</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+|
+
+<span class="param-type">Number</span>
+|
+
+<span class="param-type">Date</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入主鍵值</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>cols</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入待更新之欄(不含主鍵, 至少一欄, 值皆不為undefined, 鍵已由cvColumns檢核)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>isKnown</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>true</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入各欄是否皆為資料表既有之欄; 為false者不比對(一律視為改變), 欄不存在之錯誤由SET回報而帶表名</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳{query,values}</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="genUpsert"><span class="type-signature"></span>genUpsert<span class="signature">(table, pk, row)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>產生save(autoInsert)之語句(參數化): 主鍵不存在則插入, 存在且內容不同則更新</p>
+<p>回傳列之inserted: true為插入, false為更新; 沒有回傳列者為主鍵已存在而未更新(存入後之內容與現值相同, 或沒有可更新之欄).</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line194">line 194</a>
     </li></ul></dd>
     
 
@@ -2832,13 +3656,13 @@
 
         <tr>
             
-                <td class="name"><code>rows</code></td>
+                <td class="name"><code>pk</code></td>
             
 
             <td class="type">
             
                 
-<span class="param-type">Array</span>
+<span class="param-type">String</span>
 
 
 
@@ -2849,7 +3673,31 @@
 
             
 
-            <td class="description last"><p>輸入數據物件陣列</p></td>
+            <td class="description last"><p>輸入主鍵名</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>row</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入數據物件</p></td>
         </tr>
 
     
@@ -2876,7 +3724,7 @@
 <dl>
     <dt>
         <div class="param-desc usertext">
-        <p>沒有任何可寫入之欄位時拋出Error('no column to insert'); 欄名含NUL或孤立代理字元時拋出Error('invalid data key: ...')</p>
+        <p>同genInsert</p>
         </div>
     </dt>
     <dd></dd>
@@ -2928,6 +3776,749 @@
 
 
         
+            
+
+    
+
+    <h4 class="name" id="hasArray"><span class="type-signature"></span>hasArray<span class="signature">(row)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>判定一筆數據第一層是否有陣列, 有者須知欄位型別才能決定送出之形式(R28)</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line279">line 279</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>row</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入數據物件</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳是否有陣列布林值</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Boolean</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="hasBlob"><span class="type-signature"></span>hasBlob<span class="signature">(row)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>判定一筆數據第一層是否有Blob(含File), 其內容只能非同步取得, 驅動會送出{}(R28)</p>
+<p>自帶toPostgres或toJSON者以其回傳值存入, 不在此列.</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line269">line 269</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>row</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入數據物件</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳是否有Blob布林值</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Boolean</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="isSameStored"><span class="type-signature"></span>isSameStored<span class="signature">(v, cur, oid<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>判定一欄之待寫入值存入後是否與現值相同(save之快速路徑, R26)</p>
+<p>只在能確定相同時回傳true, 其餘(含須由資料庫轉換才知者, 如日期字串、NUMERIC(p,s)之捨入、CHAR(n)之補空白)回傳false而照常送出語句:</p>
+<ol>
+<li>JSON欄之字串一律不判為相同: 送入之字串為JSON文字('5'存入後為數字5), 讀回之字串為其內容, 兩者相等不代表相同; 解析後再比對亦不可, 其數字可能超出JS之精度.</li>
+<li>與讀回之值相同者.</li>
+<li>JSON欄: 以JSON.stringify送出之物件與陣列, 以其文字解析後比對(值為undefined之鍵不存在, 陣列內之undefined、NaN為null, Date為字串).
+讀回為null者無從分辨JSON之null與NULL, 不判為相同.</li>
+<li>其餘欄: 兩者皆為純量而文字相同者(如BIGINT與NUMERIC欄讀回為字串'5', 待寫入為數字5).</li>
+</ol></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line316">line 316</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>v</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入待寫入值, 不為undefined</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>cur</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入以驅動讀回之現值</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>oid</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入該欄型別之oid, 即驅動查詢結果fields之dataTypeID</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳是否相同布林值</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Boolean</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="jsonArrays"><span class="type-signature"></span>jsonArrays<span class="signature">(row, fields)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>將一筆數據內JSON欄之陣列換為以JSON.stringify送出者(R28)</p>
+<p>驅動將陣列一律以PostgreSQL陣列之文字({1,2})送出, 對JSON欄而言[]成為{}, 其餘不是有效之JSON.
+以toPostgres包裝而不在此序列化: 無法序列化者(循環、bigint等)與物件值同由驅動回報.</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="cvWrite.mjs.html">cvWrite.mjs</a>, <a href="cvWrite.mjs.html#line293">line 293</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>row</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入數據物件</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fields</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Array</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入資料表各欄, 即驅動查詢結果之fields(用其name與dataTypeID)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳數據物件, 沒有須轉換者為原物件, 否則為新物件</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
     
 
     
@@ -2947,7 +4538,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 25 2026 05:34:10 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 01:29:22 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

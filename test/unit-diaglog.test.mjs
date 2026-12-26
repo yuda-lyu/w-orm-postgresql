@@ -126,12 +126,13 @@ describe('wsemi共用語料之接線(D5): wire子集 x 本套件之真實呼叫�
             })
         }
 
-        it(`${id} ${c.label} -> 作為驅動之reject值, 對外值不含憑證(reject清單; 存取器不執行)`, async function() {
+        it(`${id} ${c.label} -> 作為驅動之reject值, 對外值與error事件之訊息皆不含憑證(reject清單)`, async function() {
             let ctx = ctxOf()
             let value = c.make(ctx)
             let r = await runOp(build(fakeOf({ conn: () => value }), {}, { url: urlOfCtx(ctx) }), (w) => w.select({}))
             assert.ok(r.has)
-            assert.strictEqual(dc.verify({ expect: { noSecret: 'reject', userCode: c.expect.userCode } }, r.rej, ctx), null, id)
+            //不驗存取器是否執行: 訊息文字取自原值再遮罩(outErr), 讀取文字即可能執行該值之存取器、toString與toJSON
+            assert.strictEqual(dc.verify({ expect: { noSecret: 'reject' } }, [r.rej, r.evs[0].e], ctx), null, id)
         })
     }
 
@@ -605,7 +606,7 @@ describe('單一出口與站點盤點(R18-7、R-DIAG-01)', function() {
         }
     })
 
-    it('R-DIAG-01、R24 驅動呼叫之單一接縫: new PgClient、client.connect、client.query、client.end、connection.stream.destroy各恰1處(pgClient、pgConnect、pgRun、pgEnd、pgKill內), 三個非同步呼叫皆經pgWait(逾時上限); diag.err恰2處(pgClient與pgWait; 呼叫端物件之存取器與Proxy陷阱拋出者[複製階段、option與樣本之讀取]一律轉固定詞彙而不轉出原文字[R19, A2、A3], 不再經diag.err), 無diag.mask(逐筆err與事件之訊息皆源自接縫)', function() {
+    it('R-DIAG-01、R24 驅動呼叫之單一接縫: new PgClient、client.connect、client.query、client.end、connection.stream.destroy各恰1處(pgClient、pgConnect、pgRun、pgEnd、pgKill內), 三個非同步呼叫皆經pgWait(逾時上限); outErr恰用於2處(pgClient與pgWait; 呼叫端物件之存取器與Proxy陷阱拋出者[複製階段、option與樣本之讀取]一律轉固定詞彙而不轉出原文字[R19, A2、A3], 不經outErr), diag.err與diag.mask各恰1處(皆在outErr內; 逐筆err與事件之訊息皆源自接縫)', function() {
         assert.strictEqual(count(/new PgClient\(/), 1)
         assert.strictEqual(count(/\bclient\.connect\(/), 1)
         assert.strictEqual(count(/\bclient\.query\(/), 1)
@@ -613,26 +614,28 @@ describe('單一出口與站點盤點(R18-7、R-DIAG-01)', function() {
         assert.strictEqual(count(/\bconnection\.stream\.destroy\(/), 1)
         let lines = mainCode()
         let idx = (re) => lines.findIndex((l) => re.test(l))
-        //接縫函數: 驅動呼叫在各自之函數內; pgClient為同步, 其後5行內有diag.err; 其餘三者之驅動呼叫為pgWait之引數
+        //接縫函數: 驅動呼叫在各自之函數內; pgClient為同步, 其後5行內有outErr; 其餘三者之驅動呼叫為pgWait之引數
         for (let [fn, call] of [['pgClient', /new PgClient\(/], ['pgConnect', /client\.connect\(/], ['pgRun', /client\.query\(/], ['pgEnd', /client\.end\(/], ['pgKill', /connection\.stream\.destroy\(/]]) {
             let a = idx(new RegExp(`\\bfunction ${fn}\\(`))
             let b = idx(call)
             assert.ok(a >= 0 && b > a && b - a <= 4, `${fn}之驅動呼叫應緊接於函數開頭`)
             if (fn === 'pgClient') {
-                assert.ok(/diag\.err\(err\)/.test(lines.slice(b, b + 5).join('\n')), `${fn}之catch須經diag.err`)
+                assert.ok(/outErr\(err\)/.test(lines.slice(b, b + 5).join('\n')), `${fn}之catch須經outErr`)
             }
             else if (fn !== 'pgKill') {
                 assert.ok(/\bpgWait\(client, \(\) => client\./.test(lines[b]), `${fn}之驅動呼叫須經pgWait: ${lines[b]}`)
             }
         }
-        //pgWait: 定義1處加呼叫3處; 其內經wsemi之pmTimeout且catch經diag.err; src內不自寫計時器
+        //pgWait: 定義1處加呼叫3處; 其內經wsemi之pmTimeout且catch經outErr; src內不自寫計時器
         assert.strictEqual(count(/\bpgWait\(/), 4)
         let w = idx(/\bfunction pgWait\(/)
         assert.ok(/\bpmTimeout\(fun\(\), ms, /.test(lines.slice(w, w + 5).join('\n')))
-        assert.ok(/diag\.err\(err\)/.test(lines.slice(w, w + 14).join('\n')))
+        assert.ok(/outErr\(err\)/.test(lines.slice(w, w + 14).join('\n')))
         assert.strictEqual(count(/\bsetTimeout\(/), 0)
-        assert.strictEqual(count(/\bdiag\.err\(/), 2)
-        assert.strictEqual(count(/\bdiag\.mask\(/), 0)
+        assert.strictEqual(count(/\bthrow outErr\(/), 2)
+        assert.strictEqual(count(/\boutErr\(/), 2)
+        assert.strictEqual(count(/\bdiag\.err\(/), 1)
+        assert.strictEqual(count(/\bdiag\.mask\(/), 1)
     })
 
     it('R-DIAG-01 reject站點盤點: Promise.reject恰25處(createTable 3、select 4、selectByPk 2、insert 3、insertBulk 3、save 3、del 2、delAll 4,另入口階段共用之rejectIn 1[R19]; 各入口之複製階段改走rejectIn); 新增者須先判定外來值或固定詞彙並補規則帳本站點表', function() {

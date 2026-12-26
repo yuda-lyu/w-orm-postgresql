@@ -10,7 +10,7 @@ import knex from 'knex'
 import isstr from 'wsemi/src/isstr.mjs'
 import { emitWhere, emitOrder, valuesOfIr, isScalar } from './emitKnex.mjs'
 
-let ALIAS = '$t'
+export let ALIAS = '$t'
 let SYSCOLS = new Set(['ctid', 'tableoid', 'xmin', 'xmax', 'cmin', 'cmax'])
 let defProp = Object.defineProperty
 

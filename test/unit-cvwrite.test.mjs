@@ -1,6 +1,6 @@
 /* eslint-disable no-extend-native -- 測試以暫時汙染原型(finally 還原)驗證 INSERT 產生器免疫 */
 import assert from 'assert'
-import { genInsert, cvColumns, quoteTable, quoteKey, isColumnName, cvTable, genConflict } from '../src/cvWrite.mjs'
+import { genInsert, cvColumns, quoteTable, quoteKey, isColumnName, cvTable, genConflict, genUpsert, genUpdate, isSameStored } from '../src/cvWrite.mjs'
 
 
 //genInsert/cvColumns/genConflict/cvTable/isColumnName/quoteTable 之純函數測試(不連線, 不需 docker).
@@ -391,5 +391,121 @@ describe('cvTable: table name for DDL must be plain or fully quoted identifiers 
         for (let t of [null, undefined, 1, {}, [], Symbol('x'), true, () => 'a']) {
             assert.throws(() => cvTable(t), /^Error: invalid table name/)
         }
+    })
+})
+
+
+describe('genUpsert, genInsert and genConflict with an alias: the statement of save skips an update that would not change the stored content (R26)', function() {
+    it('should give the whole statement, with the current row under the alias and the converted new values as EXCLUDED', function() {
+        assert.deepStrictEqual(genUpsert('s.T', 'id', { id: 'a', name: 'x', z: null, u: undefined }), {
+            query: 'insert into "s"."T" as "$t" ("id", "name", "z") values ($1, $2, null) ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name", "z" = EXCLUDED."z" WHERE ROW("$t"."name", "$t"."z")::record *<> ROW(EXCLUDED."name", EXCLUDED."z")::record RETURNING (xmax = 0) AS inserted',
+            values: ['a', 'x'],
+        })
+    })
+    it('should give DO NOTHING without WHERE when there is no column to update', function() {
+        assert.strictEqual(genUpsert('t', 'id', { id: 'a', u: undefined }).query, 'insert into "t" as "$t" ("id") values ($1) ON CONFLICT ("id") DO NOTHING RETURNING (xmax = 0) AS inserted')
+    })
+    it('should quote and double the quotes of every column name inside WHERE', function() {
+        let c = genConflict('id', { 'id': 1, 'x"; drop table t; --': 2, '中 文': 3 }, '$t')
+        assert.ok(c.endsWith('WHERE ROW("$t"."x""; drop table t; --", "$t"."中 文")::record *<> ROW(EXCLUDED."x""; drop table t; --", EXCLUDED."中 文")::record'), c)
+    })
+    it('should reject the keys that genInsert rejects', function() {
+        assert.throws(() => genUpsert('t', 'id', { 'id': 1, 'a\u0000b': 1 }), /^Error: invalid data key/)
+        assert.throws(() => genUpsert('t', 'id', {}), /^Error: no column to insert/)
+    })
+    it('should leave the statements of insert and insertBulk (no alias) without alias and WHERE', function() {
+        assert.strictEqual(genInsert('t', [{ id: 1 }]).query, 'insert into "t" ("id") values ($1)')
+        assert.strictEqual(genConflict('id', { id: 1, a: 2 }), 'ON CONFLICT ("id") DO UPDATE SET "a" = EXCLUDED."a"')
+    })
+})
+
+
+describe('genUpdate: the statement of save with autoInsert false also tells whether the stored content changed (R26)', function() {
+    it('should give the whole statement: old values from a locked sub-query, new values after the update', function() {
+        assert.deepStrictEqual(genUpdate('s.T', 'Id', 'a', { name: 'x', n: null }), {
+            query: 'update "s"."T" as "$t" set "name" = $1, "n" = $2 from (select "name", "n" from "s"."T" where "Id" = $3 for no key update) as "$o" where "$t"."Id" = $3 returning ROW("$o"."name", "$o"."n")::record *<> ROW("$t"."name", "$t"."n")::record as modified',
+            values: ['x', null, 'a'],
+        })
+    })
+    it('should not compare when a column is not known to exist in the table', function() {
+        assert.deepStrictEqual(genUpdate('t', 'id', 'a', { zz: 1 }, false), { query: 'update "t" set "zz" = $1 where "id" = $2 returning true as modified', values: [1, 'a'] })
+    })
+    it('should bind every value as it is, including objects with a type key and strings that start and end with $', function() {
+        let js = { type: 'select', table: 'x' }
+        let r = genUpdate('t', 'id', '$id$', { js, s: '$name$' })
+        assert.strictEqual(r.values[0], js)
+        assert.deepStrictEqual(r.values.slice(1), ['$name$', '$id$'])
+        assert.ok(!r.query.includes('$name$') && !r.query.includes('$id$'), r.query)
+    })
+})
+
+
+describe('isSameStored: true only when the value is certain to be stored as what was read (R26)', function() {
+    let d = new Date('2020-01-02T03:04:05.000Z')
+    let j = 3802
+    let circ = {}
+    circ.a = circ
+    //[待寫入值, 讀回之現值, 欄型別oid, 預期]
+    let cases = [
+        [1, 1, 23, true],
+        [null, null, 25, true],
+        [new Date(d), d, 1184, true],
+        [Buffer.from('ab'), Buffer.from('ab'), 17, true],
+        [Buffer.from('ab'), Buffer.from('ac'), 17, false],
+        [[1, 2], [1, 2], 1007, true],
+        [[1], [1, 2], 1007, false],
+        [5, '5', 20, true],
+        [5n, '5', 20, true],
+        ['5', 5, 23, true],
+        ['05', 5, 23, false], //文字不同: 由資料庫判定
+        [1.5, '1.50', 1700, false],
+        [NaN, NaN, 701, true],
+        [Infinity, Infinity, 701, true],
+        [true, 'true', 25, true],
+        [null, 'null', 25, false],
+        ['null', null, 25, false],
+        [d, d.toISOString(), 25, false], //驅動以本地時區之文字送出, 非ISO格式
+        [{ a: 1 }, '{"a":1}', 25, false],
+        [{ a: 1 }, { a: 1 }, j, true],
+        [{ a: 1, b: undefined }, { a: 1 }, j, true],
+        [{ a: 1, b: undefined }, { a: 1 }, 114, true],
+        [{ a: 1, b: undefined }, { a: 1 }, undefined, false], //不知欄型別: 只以原值比對
+        [{ a: [undefined, NaN] }, { a: [null, null] }, j, true],
+        [{ a: -0 }, { a: 0 }, j, true],
+        [new Map([[1, 2]]), {}, j, true], //JSON.stringify(Map)為{}
+        [{ a: d }, { a: d.toISOString() }, j, true],
+        [{ a: 1 }, { a: 1, b: 2 }, j, false],
+        [{ a: 1, b: 2 }, { a: 1 }, j, false],
+        [d, d.toISOString(), j, false], //最外層之Date不以JSON.stringify送出
+        [[1], [1], j, true],
+        [[], [], j, true],
+        [[undefined, NaN], [null, null], j, true],
+        [[{ a: 1, b: undefined }], [{ a: 1 }], 114, true],
+        [[undefined], [null], 1009, false], //不是JSON欄: 以PostgreSQL陣列之文字送出
+        [[1], { 0: 1 }, j, false],
+        [[1n], [1], j, false],
+        ['5', 5, j, false], //JSON欄之字串為JSON文字
+        ['5', '5', j, false], //存入後為數字5
+        ['abc', 'abc', 114, false], //不是有效之JSON, 由資料庫回報
+        ['5', '5', 25, true],
+        [{ toJSON: () => null }, null, j, false], //NULL與JSON之null讀回皆為null
+        [{ toJSON: () => undefined }, { a: 1 }, j, false],
+        [{ a: 1, toPostgres: () => 'x' }, { a: 1 }, j, false],
+        [{ a: 1n }, { a: 1 }, j, false],
+        [circ, {}, j, false],
+    ]
+    cases.forEach(([v, cur, oid, want], i) => {
+        it(`case ${i}: ${want}`, function() {
+            assert.strictEqual(isSameStored(v, cur, oid), want)
+        })
+    })
+    it('should be false, not an exception, when a method of the value throws', function() {
+        let bad = (k) => Object.defineProperty({ a: 1, b: undefined }, k, {
+            get() {
+                throw new Error('x')
+            },
+        })
+        assert.strictEqual(isSameStored(bad('toJSON'), { a: 1 }, j), false)
+        assert.strictEqual(isSameStored(bad('toPostgres'), { a: 1 }, j), false)
     })
 })

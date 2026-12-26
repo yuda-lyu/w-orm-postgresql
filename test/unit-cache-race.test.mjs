@@ -32,7 +32,7 @@ let mkDb = (init, s = {}) => {
         }
         if (/^update/i.test(text)) {
             rows.set(values[1], values[0])
-            return { rows: [], rowCount: 1 }
+            return { rows: [{ modified: true }], rowCount: 1 }
         }
         if (/^delete/i.test(text)) {
             let ks = /where/i.test(text) ? [values[0]].filter((k) => rows.has(k)) : [...rows.keys()]

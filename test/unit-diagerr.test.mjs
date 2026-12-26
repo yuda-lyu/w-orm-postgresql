@@ -425,6 +425,44 @@ describe('F7 the message of a failure is always a non-empty string, whatever the
 })
 
 
+describe('F7b the text of a failure is masked also when reading the thrown value is what produces the credentials', function() {
+
+    //reject之值本身依wsemi版本而不同(1.9.128起不含該方法), 文字則一律為讀取原值所得再遮罩; [說明, 拋出值, 期望之訊息]
+    let table = [
+        ['toString', () => ({ toString: () => `at ${PW}` }), 'at ***'],
+        ['toJSON', () => ({ toJSON: () => ({ p: PW }) }), '{"p":"***"}'],
+        ['an Error whose message has a toJSON', () => Object.assign(new Error('x'), { message: { toJSON: () => ({ p: PW }) } }), '{"p":"***"}'],
+        ['toString without credentials', () => ({ toString: () => 'plain' }), 'plain'],
+        ['a revoked Proxy (no text can be read)', () => {
+            let { proxy, revoke } = Proxy.revocable({}, {})
+            revoke()
+            return proxy
+        }, 'unknown error'],
+    ]
+    for (let [label, mk, want] of table) {
+        it(`${label}: '${want}' in err of the row and in the error event`, async function() {
+            for (let [name, run, pre] of [
+                ['save', (w) => w.save({ id: 'a', v: 1 }), {}],
+                ['save', (w) => w.save({ id: 'a', v: 1 }, { autoInsert: false }), { rows: [{ id: 'a', v: 0 }], rowCount: 1 }],
+                ['del', (w) => w.del({ id: 'a' }), {}],
+            ]) {
+                let r = await runOp(build(fakeOf({ query: (t) => (isSelect(t) ? { rows: [], rowCount: 0, ...pre } : { throws: mk() }) })), run)
+                assert.strictEqual(r.ok[0].err, want, name)
+                assert.deepStrictEqual(r.evs, [{ m: name, e: want }], name)
+            }
+            for (let [name, run] of OPS) {
+                for (let s of [{ nw: mk }, { conn: mk }]) {
+                    let r = await runOp(build(fakeOf(s)), run)
+                    assert.ok(r.has, name)
+                    assert.deepStrictEqual(r.evs, [{ m: name, e: want }], name)
+                }
+            }
+        })
+    }
+
+})
+
+
 describe('F8 a statement that the driver did not send is a failure (real driver: a value whose toPostgres throws a falsy value makes the driver resolve undefined)', function() {
 
     let rec = (x) => ({

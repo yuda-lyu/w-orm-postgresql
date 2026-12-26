@@ -578,6 +578,42 @@ test()
 // ]
 ```
 
+## Breaking changes (rows, `undefined` fields, unchanged content, bytes, arrays in JSON columns)
+These apply to versions later than 1.0.109. The names of the functions, their arguments and the shape of what they resolve with are unchanged.
+
+1. **`[{}]` is one row without a primary key, not empty data.**
+   - Before: `insert([{}])` and `insertBulk([{}])` resolved `{ n: 0, nInserted: 0, ok: 1 }`; `save([{}])` and `del([{}])` resolved `[]`.
+   - Now: it is handled like the same element of a longer array. `insert`, `insertBulk` and `save` reject with `invalid id: primary key is missing at [data[0].<pk>]` and one `error` event; `del` resolves one result with `ok: 0` and that text in `err`. A lone `{}` that is not in an array is still no data.
+   - What to do: pass `[]` when there is nothing to write.
+2. **`save` checks its option also when there is no data.**
+   - Before: `save([], option)` resolved `[]` even when `option` or `option.autoInsert` could not be read.
+   - Now: it rejects with `invalid option: must be a readable value` or `invalid option.autoInsert: must be a readable value`, as it does with data (`insert` already did).
+   - What to do: correct the option.
+3. **In `save`, a field whose value is `undefined` is not a change.**
+   - Before: such a field made `nModified` `1` although nothing changed; with `{ autoInsert: false }`, a record whose only fields were `undefined` ended with `ok: 0`, `no column to update` and an `error` event.
+   - Now: the field is ignored. When nothing else changes the result is `ok: 1`, `nModified: 0`, and no write is sent.
+   - What to do: remove any handling of `no column to update`; use `null` to clear a column.
+4. **`nModified` of `save` is decided by the content that is stored.**
+   - Before: the given value was compared with the value the driver reads back, so a value that PostgreSQL stores in another form (a date string, a number in a `BIGINT` or `NUMERIC` column, a number that `NUMERIC(10,2)` rounds, a JSON object with an `undefined` key) gave `nModified: 1` every time it was saved again.
+   - Now: `nModified` is `0` when the given columns would be stored exactly as they already are. This also holds for a later row of the same call whose content an earlier row already wrote. The row is then not updated, so `UPDATE` triggers do not fire. The exception is `{ autoInsert: false }` with a value that only PostgreSQL can tell to be the same: the update still runs and triggers fire, and only the count is `0`.
+   - What to do: do not save the same content again in order to fire a trigger or to refresh a time column that a trigger sets; write a column that changes.
+5. **An `ArrayBuffer` or a `SharedArrayBuffer` in a field is stored as its bytes.**
+   - Before: it was stored as the text `{}`, also in a `BYTEA` column, without an error.
+   - Now: it is sent as the bytes it holds, like a `Buffer`, a typed array or a `DataView`.
+   - What to do: rows written before hold `{}`; write them again from the source.
+6. **A `Blob` (also a `File`) in a field is an error.**
+   - Before: it was stored as the text `{}` without an error.
+   - Now: `insert` and `insertBulk` reject with `invalid data: a Blob can not be stored at [data[<k>]]` and write nothing; `save` gives `ok: 0` with that text in `err` for that row and saves the others.
+   - What to do: store its bytes, `Buffer.from(await blob.arrayBuffer())`.
+7. **An array in a `JSON` or `JSONB` column is stored as JSON.**
+   - Before: `[]` was stored as `{}` without an error, and any other array was refused by PostgreSQL.
+   - Now: the array is stored as given. When a field of a row holds an array, `insert` and `insertBulk` send one more statement before the transaction to read the column types; this needs the `SELECT` privilege on the table. Columns of other types, such as `INTEGER[]` or `TEXT[]`, are written as before.
+   - What to do: rows written before with `[]` hold `{}`; correct them. Text made with `JSON.stringify` is still accepted.
+8. **In `save`, a string given to a `JSON` or `JSONB` column is always JSON text.**
+   - Before: when the stored JSON string equalled the given text, the row was reported as unchanged. For example `'5'` given where the string `"5"` is stored was not written.
+   - Now: the text is sent. `'5'` is stored as the number 5, and text that is not valid JSON gives `ok: 0`.
+   - What to do: give a JSON string with its quotes, `JSON.stringify('5')`.
+
 ## Breaking changes (timeouts, one failure channel, cache)
 These apply to versions later than 1.0.108. The names of the functions, their arguments, what they resolve with and the SQL they send are unchanged.
 
@@ -718,6 +754,12 @@ Rejected, among others: `$not`, `$nor`, `$regex`, `$options`, `$exists`, `$like`
 - Every statement (select, delete, insert, update and `createTable`) is sent with the extended query protocol and a null-prototype query config, so a statement can never be stacked behind another one and a polluted `Object.prototype` cannot change how `pg` runs a query (the query config). The *connection* parameters are read by `pg` itself from a plain object (`options`, `host`, `ssl`, ... may be inherited from a polluted `Object.prototype`, for example `options: '-c search_path=other'`); that is outside what this package can guard, as before. Column, primary-key and table names that are put into SQL text are always double-quoted, so they are case-sensitive and must match the column exactly.
 - `createTable(cl, pk, sample)` checks the table name, `pk` and every key of the sample object before sending anything: keys and `pk` must be plain identifiers (as for `find`; `$`, spaces, quotes, dots, over 63 bytes and the system column names are rejected), the sample must have at least one own key, and a table name must be a plain name (letters, digits, `_`, `$`, up to 63 bytes), a schema-qualified name (`schema.table`) or a fully double-quoted name; anything else (including DDL fragments such as `IF NOT EXISTS t`) is rejected with `invalid createTable: ...`. Column names are created case-sensitively (`{ userName: 'x' }` creates `"userName"`, which is what `insert`/`save`/`select` use; it used to be folded to `username`, so give the sample lowercase keys if your data uses lowercase keys, and write `{ userName: 'x' }` instead of `{ '"userName"': 'x' }`). A fully double-quoted table name (for example `'"Po_Q"'`) works as `opt.cl` for every function; the table name is a trusted setting (it is not validated except by `createTable`, and by the well-formed check of `opt.cl` at construction) and a name that contains a double quote is put into the SQL text as is.
 - A data key that contains a lone surrogate (whatever its value, `undefined` included) is refused by the shared well-formed check (`invalid data: string contains lone surrogate at [data[k].<invalid key>]`, see below); `insert`/`insertBulk` reject a data key (with a value other than `undefined`) that contains NUL with `invalid data key: contains NUL at [data[k].<invalid key>]` before the connection is made; for `save` that record fails with `ok: 0` and the same message. In `save` (with `autoInsert: true`) a key whose value is `undefined` is ignored and the stored column is kept, the same as with `autoInsert: false`.
+- A field whose value is `undefined` is not given: a new row gets the default of the column or `NULL`, and `save` keeps the stored value. Inside a JSON column an `undefined` key is left out and an `undefined` array element is stored as `null`.
+- `save` replaces a given column as a whole; it does not merge into the content of a JSON or array column. `nModified` is `0` when the given columns would be stored exactly as they already are.
+- Rows of one `save` with the same primary key are applied in the order given and the last one wins; a column that a later row does not give keeps what an earlier row wrote.
+- The rows of a batch are the elements of the array: `[{}]` is one row without a primary key and is refused, while `[]` and a lone `{}` are no data.
+- A `Buffer`, a typed array, a `DataView`, an `ArrayBuffer` or a `SharedArrayBuffer` in a field is sent as exactly the bytes it shows, for a `BYTEA` column, and is read back as a `Buffer`. A `Blob` (also a `File`) is an error, because its content can only be read asynchronously. Bytes inside an object or an array are not converted: they are stored as what `JSON.stringify` gives (`{"type":"Buffer","data":[...]}` for a `Buffer`, index keys for a typed array, `{}` for an `ArrayBuffer` or a `Blob`), so encode them yourself, for example as base64.
+- An array is stored as JSON in a `JSON` or `JSONB` column and as a PostgreSQL array in a column of any other type. To tell them apart, `insert` and `insertBulk` read the column types with one more statement, only when a field of a row holds an array.
 - Object values written by `insert`, `insertBulk` and `save` are stored as JSON (a value such as `{ type: 'Point', coordinates: [1, 2] }` is stored as is). `save(data, { autoInsert: false })` updates with bound parameters, and its data keys must be plain column names.
 
 ## `createTable` column types (inferred from the sample value)
@@ -821,7 +863,7 @@ Added: `$eq`, and strings that start and end with `$` are now accepted as litera
 
 Other changes:
 - **Fail-closed statement check.** Before a statement is sent, its token sequence and bound values are compared with the ones derived from the condition. If the built text is not exactly what the condition describes, `select`/`delAll` reject with `invalid find: internal statement check failed (statement check): ... at [find]` (`invalid order` when the difference is in the order clause) before a connection is made. This also covers knex reading inherited properties: when `Object.prototype` has been polluted with a name that knex reads (for example `limit`, `offset`, `join`, `having`, `order`, `where`, `distinct`, `union`, `returning`), the call is rejected instead of running a changed statement; the package never modifies global prototypes. The guarantee covers data-type pollution (properties that JSON can create, such as `{"__proto__": {"limit": 5}}` merged unsafely). Accessors, functions or `Symbol` keys installed by running code need code execution and are outside it, although the table name and the bound values are additionally kept independent of them (the table name is split without `String.prototype.split`; a `Date` value is handed to knex as a private copy, so a rewrite of that copy while knex reads it is detected as a value mismatch and rejected, and the verified values are copied again before they are sent). The check compares the statement with the condition as lowered; it is not a proof of the lowering itself, which is covered by the test suite.
-- The primary-key functions (`selectByPk`, `del`) build their `where` the same way (unqualified column, fixed table alias); the hand-written `UPDATE` of `save(..., { autoInsert: false })` has no alias but its `where` uses the unqualified, quoted primary-key column as well.
+- The primary-key functions (`selectByPk`, `del`) build their `where` the same way (unqualified column, fixed table alias); the hand-written `UPDATE` of `save(..., { autoInsert: false })` uses the same alias, with the quoted primary-key column in its `where`.
 - Known limits: PostgreSQL 12 or later, UTF8 server encoding, views whose output columns are named like system columns are rejected; booleans are written as literals (`"b" IS TRUE`) for equality, `$ne` and the comparison operators but bound as parameters inside `$in`/`$nin` (so `{ s: { $in: [true] } }` on a text column can match `'true'` while `{ s: true }` is a type error), as before.
 
 ## Diagnostic output (`logDetail`, `funLog`) and error values

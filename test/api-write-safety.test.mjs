@@ -14,6 +14,7 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 //  W3 包裝物件(Object(5) 等)、非 Date 物件、裝飾過之 Date 之主鍵值為無效主鍵(首尾皆 $ 之字串已改為一般字面值, 見 S6)
 //  S5 整批 reject 時資料不變, 於 reject 前發一次 error 事件, reject 之值為 Error
 //  S6 以主鍵值構成之條件不得因主鍵值為 $..$ 字串而命中全部(新版: $..$ 主鍵值為一般字面值, 恆為綁定參數)
+//  R28 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入, 為Blob者明確失敗; JSON、JSONB欄收到之陣列以JSON存入
 //  R24 伺服器端之語句上限(opt.queryTimeoutMs): 逾時之語句由PostgreSQL取消(57014)且不於其後生效; 角色層與連線字串自帶者之優先序
 //行為變更(mongo-sql → knex): 欄名 Infinity 合法; 系統欄名 ctid tableoid xmin xmax cmin cmax 拒收; 預引號表名可用於所有函數; $nin 不再受表名限制
 
@@ -323,15 +324,15 @@ describe('write: save UPDATE path (autoInsert:false) uses bound parameters (W2)'
         assert.strictEqual(x.n, 10)
     })
 
-    it('should get ok:0 with err for a record that has no column to update', async function() {
+    it('should count a record whose only columns are undefined as unchanged, not as a failure (R26)', async function() {
         await reset()
         let evs = []
         let wo = mk()
         wo.on('error', (mode) => evs.push(mode))
         let r = await wo.save({ time: 1, n: undefined }, { autoInsert: false })
-        assert.strictEqual(r[0].ok, 0)
-        assert.ok(/no column to update/.test(r[0].err), r[0].err)
-        assert.deepStrictEqual(evs, ['save']) //逐筆失敗每筆發一次
+        assert.deepStrictEqual(r, [{ n: 1, nInserted: 0, nModified: 0, ok: 1 }])
+        assert.deepStrictEqual(evs, [])
+        assert.strictEqual((await row(1)).n, 10)
     })
 
     it('should keep n/nModified semantics: changed, same content, nonexistent', async function() {
@@ -1058,9 +1059,9 @@ describe('write: pk and find conditions are sent with unqualified column names a
         assert.deepStrictEqual(seen, [
             ['select * from "twrite" as "$t" where "time" = $1', [2]],
             ['select * from "twrite" as "$t" where "time" = $1', [1]], //save 預讀
-            ['update "twrite" set "name" = $1 where "time" = $2', ['u', 1]],
+            ['update "twrite" as "$t" set "name" = $1 from (select "name" from "twrite" where "time" = $2 for no key update) as "$o" where "$t"."time" = $2 returning ROW("$o"."name")::record *<> ROW("$t"."name")::record as modified', ['u', 1]],
             ['select * from "twrite" as "$t" where "time" = $1', [2]],
-            ['insert into "twrite" ("time", "name") values ($1, $2) ON CONFLICT ("time") DO UPDATE SET "name" = EXCLUDED."name" RETURNING (xmax = 0) AS inserted', [2, 'v']],
+            ['insert into "twrite" as "$t" ("time", "name") values ($1, $2) ON CONFLICT ("time") DO UPDATE SET "name" = EXCLUDED."name" WHERE ROW("$t"."name")::record *<> ROW(EXCLUDED."name")::record RETURNING (xmax = 0) AS inserted', [2, 'v']],
             ['delete from "twrite" as "$t" where "time" = $1', [3]],
             ['delete from "twrite" as "$t" where "name" = $1', ['zz']],
             ['delete from "twrite" as "$t" where "n" >= $1 and ("tag" = $2 or "tag" != $3)', [10, 'x', 'y']], //根層 and 不加括號, or 加括號
@@ -1409,7 +1410,7 @@ describe('write: save (autoInsert) ON CONFLICT ... DO UPDATE SET quotes the colu
         }
         let texts = seen.filter((c) => typeof c !== 'string').map((c) => c.text)
         let has = (re) => texts.some((t) => re.test(t))
-        assert.ok(has(/ON CONFLICT \("time"\) DO UPDATE SET "name" = EXCLUDED\."name", "tag" = EXCLUDED\."tag" RETURNING \(xmax = 0\) AS inserted$/), JSON.stringify(texts))
+        assert.ok(has(/ON CONFLICT \("time"\) DO UPDATE SET "name" = EXCLUDED\."name", "tag" = EXCLUDED\."tag" WHERE ROW\("\$t"\."name", "\$t"\."tag"\)::record \*<> ROW\(EXCLUDED\."name", EXCLUDED\."tag"\)::record RETURNING \(xmax = 0\) AS inserted$/), JSON.stringify(texts))
         assert.ok(has(/values \(\$1\) ON CONFLICT \("time"\) DO NOTHING RETURNING \(xmax = 0\) AS inserted$/), JSON.stringify(texts))
         assert.ok(has(/^insert into "twrite" \("time"\) values \(\$1\) ON CONFLICT \("time"\) DO NOTHING$/), JSON.stringify(texts)) //returnList: 與returnList為false逐字相同之語句, 逐筆結果由筆數或逐筆重做取得, 不附RETURNING(R20)
         assert.ok(!has(/::text/), JSON.stringify(texts))
@@ -1607,7 +1608,7 @@ describe('write: pk is read only from own enumerable properties of the data (R10
         assert.deepStrictEqual((await rows('name')).map((x) => x.name), ['aa', 'bb', 'cc'])
     })
 
-    it('own non-enumerable pk and prototype-only pk: two or more records are a missing pk; a lone record without enumerable keys is the existing empty-input no-op (nothing is written)', async function() {
+    it('own non-enumerable pk and prototype-only pk are a missing pk in an array of any length; a lone object without enumerable keys is no data (nothing is written)', async function() {
         await reset()
         let evs = []
         let wo = mk()
@@ -1621,17 +1622,19 @@ describe('write: pk is read only from own enumerable properties of the data (R10
         let i = await settle(wo.insertBulk([nonEnum(7), new Row3()]))
         assert.ok(i.ok === false && i.e.message === 'invalid id: primary key is missing at [data[0].time]', String(i.e))
         assert.deepStrictEqual(evs, ['del', 'del', 'save', 'insertBulk'])
-        //單筆且無任何可列舉鍵: 既有之空輸入語意(同 del({})), 不送語句、不發 error、不作用於任何列
+        //不在陣列內之單一物件且無任何可列舉鍵: 沒有資料(同 del({})), 不送語句、不發 error、不作用於任何列
         class KeyOnly {
             get time() {
                 return 3
             }
         }
         assert.deepStrictEqual(await wo.del(nonEnum(2)), [])
-        assert.deepStrictEqual(await wo.del([new KeyOnly()]), [])
         assert.deepStrictEqual(await wo.save(new KeyOnly()), [])
         assert.deepStrictEqual(await wo.insert(new KeyOnly()), { n: 0, nInserted: 0, ok: 1 })
         assert.deepStrictEqual(evs, ['del', 'del', 'save', 'insertBulk']) //單筆無可列舉鍵者不發 error
+        //陣列內者為一列沒有主鍵之資料, 單筆與多筆同處置(R27)
+        assert.deepStrictEqual(await wo.del([new KeyOnly()]), [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid id: primary key is missing at [data[0].time]' }])
+        assert.deepStrictEqual(evs, ['del', 'del', 'save', 'insertBulk', 'del'])
         assert.deepStrictEqual((await rows('time')).map((x) => x.time), [1, 2, 3])
     })
 
@@ -1900,4 +1903,346 @@ describe('inputs that cannot be read are rejected before any statement and leave
         assert.strictEqual(await row(42), undefined)
         assert.deepStrictEqual(evs, ['insert', 'save', 'del'])
     })
+})
+
+
+//mkTable, 各案自建一表(名稱不重複), 不影響他案
+let seqTable = 0
+let mkTable = async (cols, opt = {}) => {
+    let cl = `trow${++seqTable}`
+    await admin.query(`CREATE TABLE ${cl} (id TEXT PRIMARY KEY, ${cols})`)
+    let wo = mk({ cl, pk: 'id', ...opt })
+    let evs = []
+    wo.on('error', (m, d, e) => evs.push([m, e]))
+    return {
+        cl,
+        wo,
+        evs,
+        get: async (id, exp = '*') => (await admin.query(`SELECT ${exp} FROM ${cl} WHERE id = $1`, [id])).rows[0],
+        all: async () => (await admin.query(`SELECT * FROM ${cl} ORDER BY id`)).rows,
+    }
+}
+//mod, save一筆既有列之結果
+let mod = (n) => [{ n: 1, nInserted: 0, nModified: n, ok: 1 }]
+
+
+describe('write: undefined fields, the comparison with the stored content, and the unit of a row (R26, R27)', function() {
+
+    for (let op of ['insert', 'insertBulk', 'save']) {
+        it(`${op}: a new row gets the default of the column, or NULL, for an undefined field`, async function() {
+            let t = await mkTable('d TEXT DEFAULT \'dft\', x TEXT, j JSONB')
+            await t.wo[op]({ id: 'a', d: undefined, x: undefined, j: undefined })
+            await t.wo[op]([{ id: 'b', d: undefined, x: '1' }, { id: 'c', d: 'v', x: undefined }, { id: 'd', d: null }])
+            assert.deepStrictEqual(await t.all(), [
+                { id: 'a', d: 'dft', x: null, j: null },
+                { id: 'b', d: 'dft', x: '1', j: null },
+                { id: 'c', d: 'v', x: null, j: null },
+                { id: 'd', d: null, x: null, j: null }, //null為給定之值, 不取預設值
+            ])
+            assert.deepStrictEqual(t.evs, [])
+        })
+        it(`${op}: inside a JSON column an undefined key is left out and an undefined array element is null`, async function() {
+            let t = await mkTable('b JSONB, j JSON')
+            let v = () => ({ k: 1, u: undefined, o: { u: undefined }, a: [1, undefined, { u: undefined }] })
+            await t.wo[op]({ id: 'a', b: v(), j: v() })
+            let want = { k: 1, o: {}, a: [1, null, {}] }
+            assert.deepStrictEqual(await t.get('a', 'b, j'), { b: want, j: want })
+        })
+    }
+
+    for (let autoInsert of [true, false]) {
+        it(`save, autoInsert ${autoInsert}: an undefined field keeps the stored value and is not a change`, async function() {
+            let t = await mkTable('d TEXT DEFAULT \'dft\', x TEXT')
+            await t.wo.insert({ id: 'a', d: 'v', x: '1' })
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', d: undefined, x: '1' }, { autoInsert }), mod(0))
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', d: undefined, x: undefined }, { autoInsert }), mod(0))
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', d: undefined, x: '2' }, { autoInsert }), mod(1))
+            assert.deepStrictEqual(await t.get('a'), { id: 'a', d: 'v', x: '2' })
+            assert.deepStrictEqual(t.evs, [])
+        })
+    }
+
+    //same, [欄型別, 值, 另一值]: 新增後以同值再存為0, 另一值為1, 不論資料庫如何改寫該值
+    let D = new Date('2026-12-26T01:02:03.456Z')
+    let same = [
+        ['TEXT', 'abc', 'Abc'],
+        ['TEXT', 5, 6],
+        ['TEXT', { a: 1 }, { a: 2 }],
+        ['TEXT', D, new Date(0)],
+        ['VARCHAR(5)', 'ab ', 'ab'],
+        ['CHAR(5)', 'ab', 'abc'],
+        ['INTEGER', '05', '6'],
+        ['BIGINT', 5, 6],
+        ['BIGINT', 9007199254740993n, 9007199254740992n],
+        ['NUMERIC', '1.50', '1.5'], //位數不同即內容不同
+        ['NUMERIC(10,2)', 1.5, 1.51],
+        ['NUMERIC(10,2)', 1.234, 1.24],
+        ['REAL', 1.23456789, 1.2345],
+        ['DOUBLE PRECISION', NaN, 0],
+        ['DOUBLE PRECISION', '0.1', 0.2],
+        ['BOOLEAN', 1, 0],
+        ['TIMESTAMPTZ', D, new Date(0)],
+        ['TIMESTAMPTZ', '2026-12-26T01:02:03.456789Z', '2026-12-26T01:02:03.456788Z'], //微秒
+        ['TIMESTAMPTZ(0)', D, new Date(0)],
+        ['TIMESTAMP', D, new Date(0)],
+        ['DATE', '2026-12-26', '2026-12-27'],
+        ['INTERVAL', '24 hours', '1 day'],
+        ['UUID', '0190B1B0-0000-7000-8000-000000000001', '0190B1B0-0000-7000-8000-000000000002'],
+        ['BYTEA', Buffer.from([1, 2]), Buffer.from([1, 3])],
+        ['BYTEA', new Uint8Array([1, 2]), new Uint8Array([1])],
+        ['JSONB', { b: [1, undefined], d: D, n: NaN }, { b: [1], d: D, n: NaN }],
+        ['JSONB', '{"b":1, "a":2}', '{"a":2}'],
+        ['JSONB', '{"n":9007199254740993}', '{"n":9007199254740992}'], //超出JS數字精度
+        ['JSON', { b: 1, c: undefined }, { b: 2 }],
+        ['JSON', '{"b": 1}', '{"b":1}'], //JSON欄保留原文字
+        ['INTEGER[]', ['1', 2], [1]],
+        ['TEXT[]', ['a', null], ['a']],
+        ['POINT', '(1,2)', '(1,3)'], //沒有相等運算子之型別
+        ['XML', '<a/>', '<b/>'],
+        ['INET', '127.0.0.1/32', '127.0.0.2'],
+    ]
+    let show = (v) => typeof v === 'bigint' ? `${v}n` : Object.is(v, NaN) ? 'NaN' : JSON.stringify(v)
+    for (let autoInsert of [true, false]) {
+        it(`save, autoInsert ${autoInsert}: the same value again is nModified 0 and another value is 1, for ${same.length} pairs of column type and value`, async function() {
+            let t = await mkTable(same.map(([type], i) => `c${i} ${type}`).join(', '))
+            for (let i = 0; i < same.length; i++) {
+                let [type, v, v2] = same[i]
+                let nm = `${type} ${show(v)}`
+                let c = `c${i}`
+                assert.strictEqual((await t.wo.insert({ id: c, [c]: v })).nInserted, 1, nm)
+                let a = await t.get(c, `${c}::text AS t, xmin::text AS x`)
+                assert.deepStrictEqual(await t.wo.save({ id: c, [c]: v }, { autoInsert }), mod(0), nm)
+                let b = await t.get(c, `${c}::text AS t, xmin::text AS x`)
+                assert.strictEqual(b.t, a.t, nm)
+                if (autoInsert) {
+                    assert.strictEqual(b.x, a.x, nm) //xmin未變: 資料庫未寫入該列
+                }
+                assert.deepStrictEqual(await t.wo.save({ id: c, [c]: v2 }, { autoInsert }), mod(1), nm)
+                assert.notStrictEqual((await t.get(c, `${c}::text AS t`)).t, a.t, nm)
+                assert.deepStrictEqual(await t.wo.save({ id: c, [c]: null }, { autoInsert }), mod(1), nm)
+                assert.deepStrictEqual(await t.wo.save({ id: c, [c]: null }, { autoInsert }), mod(0), nm)
+            }
+            assert.deepStrictEqual(t.evs, [])
+        })
+
+        it(`save, autoInsert ${autoInsert}: a given column is replaced as a whole, not merged into`, async function() {
+            let t = await mkTable('b JSONB, j JSON, a INTEGER[]')
+            let v = { k: 1, o: { x: 1, y: 2 }, a: [1, 2, 3] }
+            await t.wo.insert({ id: 'r', b: v, j: v, a: [1, 2, 3] })
+            let v2 = { o: { x: 1 }, a: [1] }
+            assert.deepStrictEqual(await t.wo.save({ id: 'r', b: v2, j: v2, a: [1] }, { autoInsert }), mod(1))
+            assert.deepStrictEqual(await t.get('r'), { id: 'r', b: v2, j: v2, a: [1] })
+        })
+
+        it(`save, autoInsert ${autoInsert}: a value rewritten by a trigger is compared as rewritten`, async function() {
+            let t = await mkTable('s TEXT, n INTEGER DEFAULT 0')
+            await admin.query(`CREATE FUNCTION f_${t.cl}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN NEW.n := OLD.n + 1; NEW.s := upper(NEW.s); RETURN NEW; END $f$`)
+            await admin.query(`CREATE TRIGGER g_${t.cl} BEFORE UPDATE ON ${t.cl} FOR EACH ROW EXECUTE FUNCTION f_${t.cl}()`)
+            await t.wo.insert({ id: 'a', s: 'AB' })
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', s: 'AB' }, { autoInsert }), mod(0)) //預讀即相同, 不送語句
+            assert.strictEqual((await t.get('a')).n, 0)
+            let r = await t.wo.save({ id: 'a', s: 'ab' }, { autoInsert })
+            assert.strictEqual(r[0].ok, 1)
+            assert.deepStrictEqual(await t.get('a'), { id: 'a', s: 'AB', n: 1 })
+            assert.strictEqual(r[0].nModified, autoInsert ? 1 : 0) //autoInsert為true者以送入之值與現值比對而更新一次
+        })
+
+        it(`save, autoInsert ${autoInsert}: while another transaction is changing the row, the result is compared with what that transaction wrote`, async function() {
+            let t = await mkTable('d DATE, s TEXT')
+            await t.wo.insert([{ id: 'a', d: '2026-01-01' }, { id: 'b', d: '2026-01-01' }])
+            let other = await connectPg(ct)
+            try {
+                for (let [id, theirs, want] of [['a', '2026-02-02', 0], ['b', '2026-03-03', 1]]) {
+                    await other.query('BEGIN')
+                    await other.query(`UPDATE ${t.cl} SET d = $1, s = 'theirs' WHERE id = $2`, [theirs, id])
+                    let p = t.wo.save({ id, d: '2026-02-02' }, { autoInsert })
+                    let waiting = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%${t.cl}%'`)).rows[0].n
+                    for (let i = 0; await waiting() === 0; i++) {
+                        assert.ok(i < 500, '本句應等待他交易')
+                        await new Promise((resolve) => setTimeout(resolve, 20))
+                    }
+                    await other.query('COMMIT')
+                    assert.deepStrictEqual(await p, mod(want), id)
+                    assert.deepStrictEqual(await t.get(id, 'd::text AS d, s'), { d: '2026-02-02', s: 'theirs' })
+                }
+            }
+            finally {
+                await other.end()
+            }
+        })
+    }
+
+    it('save: rows of one batch with the same primary key are applied in the order given and the last one wins', async function() {
+        let t = await mkTable('x TEXT, y TEXT')
+        let r = await t.wo.save([{ id: 'a', x: '1', y: '1' }, { id: 'a', x: '2' }, { id: 'b', x: 'b' }, { id: 'a', x: '3', y: undefined }, { id: 'a', x: '3' }])
+        assert.deepStrictEqual(r.map((v) => [v.nInserted, v.nModified]), [[1, 0], [0, 1], [1, 0], [0, 1], [0, 0]])
+        assert.deepStrictEqual(await t.all(), [{ id: 'a', x: '3', y: '1' }, { id: 'b', x: 'b', y: null }])
+    })
+
+    it('[{}] is one row without a primary key: nothing is written', async function() {
+        let t = await mkTable('x TEXT DEFAULT \'dft\'')
+        for (let op of ['insert', 'insertBulk', 'save']) {
+            let r = await settle(t.wo[op]([{}]))
+            assert.ok(r.ok === false && r.e.message === 'invalid id: primary key is missing at [data[0].id]', op)
+        }
+        assert.deepStrictEqual((await t.wo.del([{}])).map((v) => [v.n, v.nDeleted, v.ok]), [[0, 0, 0]])
+        assert.deepStrictEqual(t.evs.map((v) => v[0]), ['insert', 'insertBulk', 'save', 'del'])
+        assert.deepStrictEqual(await t.all(), [])
+    })
+})
+
+
+describe('write: bytes, Blob, and arrays in JSON columns (R28)', function() {
+
+    //ways, 寫入一筆至id為k之列之各路徑; seed為true者該列先存在
+    let ways = [
+        ['insert', (w, v) => w.insert(v), false],
+        ['insert, returnList', (w, v) => w.insert(v, { returnList: true }), false],
+        ['insertBulk', (w, v) => w.insertBulk(v), false],
+        ['save, new row', (w, v) => w.save(v), false],
+        ['save, existing row', (w, v) => w.save(v), true],
+        ['save, autoInsert false', (w, v) => w.save(v, { autoInsert: false }), true],
+    ]
+    let shared = (bs) => {
+        let v = new SharedArrayBuffer(bs.length)
+        new Uint8Array(v).set(bs)
+        return v
+    }
+    let part = () => new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9, 1, 2, 3, 4, 5, 6, 7, 250, 9, 9]).buffer //其第8至15位元組為待寫入之範圍
+    let eight = [1, 2, 3, 4, 5, 6, 7, 250]
+    let bytes = [
+        ['ArrayBuffer', () => new Uint8Array(eight).buffer, eight],
+        ['an empty ArrayBuffer', () => new ArrayBuffer(0), []],
+        ['SharedArrayBuffer', () => shared(eight), eight],
+        ['an empty SharedArrayBuffer', () => shared([]), []],
+        ['Buffer', () => Buffer.from(eight), eight],
+        ['an empty Buffer', () => Buffer.alloc(0), []],
+        ['a part of a Buffer', () => Buffer.from(part(), 8, 8), eight],
+        ['an empty Uint8Array', () => new Uint8Array(0), []],
+        ['DataView, offset 8', () => new DataView(part(), 8, 8), eight],
+        ...[Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array]
+            .map((C) => [`${C.name}, offset 8`, () => new C(part(), 8, 8 / C.BYTES_PER_ELEMENT), eight]),
+    ]
+    for (let [wn, way, seed] of ways) {
+        it(`${wn}: every kind of bytes is stored as exactly the bytes it shows, and saving it again is not a change (${bytes.length} kinds)`, async function() {
+            let t = await mkTable('b BYTEA')
+            for (let [nm, make, want] of bytes) {
+                if (seed) {
+                    await t.wo.insert({ id: nm })
+                }
+                await way(t.wo, { id: nm, b: make() })
+                assert.deepStrictEqual((await t.get(nm)).b, Buffer.from(want), nm)
+                assert.deepStrictEqual(await t.wo.save({ id: nm, b: make() }), mod(0), nm)
+                assert.deepStrictEqual(await t.wo.save({ id: nm, b: make() }, { autoInsert: false }), mod(0), nm)
+                assert.deepStrictEqual(await t.wo.save({ id: nm, b: Uint8Array.from([...want, 1]).buffer }), mod(1), nm)
+            }
+            assert.deepStrictEqual(t.evs, [])
+        })
+    }
+
+    it('a Blob and a File: insert and insertBulk write nothing, save fails that row and writes the others', async function() {
+        let t = await mkTable('b BYTEA, x TEXT, j JSONB')
+        let msg = 'invalid data: a Blob can not be stored at [data[1]]'
+        for (let v of [new Blob(['ab']), new File(['ab'], 'f.txt')]) {
+            for (let c of ['b', 'x', 'j']) {
+                for (let op of ['insert', 'insertBulk']) {
+                    let r = await settle(t.wo[op]([{ id: 'a' }, { id: 'b', [c]: v }]))
+                    assert.ok(!r.ok && r.e.message === msg, op)
+                }
+            }
+        }
+        assert.deepStrictEqual(await t.all(), [])
+        let r = await t.wo.save([{ id: 'a', x: '1' }, { id: 'b', b: new Blob(['ab']) }, { id: 'c', x: '3' }])
+        assert.deepStrictEqual(r.map((v) => [v.ok, v.nInserted, v.err]), [[1, 1, undefined], [0, 0, msg], [1, 1, undefined]])
+        assert.deepStrictEqual((await t.all()).map((v) => v.id), ['a', 'c'])
+    })
+
+    //arrays, [待寫入之陣列, 存入後讀回者]
+    let D = new Date('2026-12-26T01:02:03.456Z')
+    let arrays = [
+        [[], []],
+        [[1, 2], [1, 2]],
+        [[{ a: 1 }], [{ a: 1 }]],
+        [[[1], [2]], [[1], [2]]],
+        [[null], [null]],
+        [[undefined, 1, { a: undefined }], [null, 1, {}]],
+        [['a"b', 'c\\d', '{}', 'NULL', '$x$'], ['a"b', 'c\\d', '{}', 'NULL', '$x$']],
+        [[true, 1.5, NaN, D], [true, 1.5, null, D.toISOString()]],
+    ]
+    for (let [wn, way, seed] of ways) {
+        it(`${wn}: an array in a JSON or JSONB column is stored as JSON, next to PostgreSQL array columns in the same row (${arrays.length} arrays)`, async function() {
+            let t = await mkTable('b JSONB, j JSON, n INTEGER[], s TEXT[], m JSONB[]')
+            for (let i = 0; i < arrays.length; i++) {
+                let [v, want] = arrays[i]
+                let id = `k${i}`
+                let nm = JSON.stringify(v)
+                if (seed) {
+                    await t.wo.insert({ id })
+                }
+                let give = () => ({ id, b: v, j: v, n: [1, null], s: ['x', 'y"'], m: [{ a: 1 }] })
+                await way(t.wo, give())
+                assert.deepStrictEqual(await t.get(id), { id, b: want, j: want, n: [1, null], s: ['x', 'y"'], m: [{ a: 1 }] }, nm)
+                assert.deepStrictEqual(await t.wo.save(give()), mod(0), nm)
+                assert.deepStrictEqual(await t.wo.save(give(), { autoInsert: false }), mod(0), nm)
+                assert.deepStrictEqual(await t.wo.save({ id, b: [...want, 'x'] }), mod(1), nm)
+                assert.deepStrictEqual(await t.wo.save({ id, b: [] }, { autoInsert: false }), mod(1), nm)
+                assert.deepStrictEqual((await t.get(id)).b, [], nm)
+                assert.deepStrictEqual(await t.wo.save({ id, n: [], s: [], m: [] }), mod(1), nm)
+                assert.deepStrictEqual(await t.get(id, 'n, s, m'), { n: [], s: [], m: [] }, nm)
+            }
+            assert.deepStrictEqual(t.evs, [])
+        })
+    }
+
+    it('insert, insertBulk: rows with and without an array in one call, and rows of which some exist', async function() {
+        let t = await mkTable('b JSONB, x TEXT')
+        assert.strictEqual((await t.wo.insertBulk([{ id: 'a', x: '1' }, { id: 'b', b: [] }, { id: 'c', b: { a: [1] } }])).nInserted, 3)
+        let r = await t.wo.insert([{ id: 'a', b: [9] }, { id: 'd', b: [4] }, { id: 'e', b: 5 }], { returnList: true })
+        assert.deepStrictEqual(r.map((v) => v.nInserted), [0, 1, 1])
+        assert.deepStrictEqual((await t.all()).map((v) => v.b), [null, [], { a: [1] }, [4], 5])
+    })
+
+    it('a column whose type is a domain over jsonb, and a table in a schema', async function() {
+        await admin.query('CREATE SCHEMA sjs')
+        await admin.query('CREATE DOMAIN sjs.djs AS JSONB CHECK (VALUE IS NULL OR jsonb_typeof(VALUE) = \'array\')')
+        await admin.query('CREATE TABLE sjs.tjs (id TEXT PRIMARY KEY, d sjs.djs)')
+        let wo = mk({ cl: 'sjs.tjs', pk: 'id' })
+        await wo.insert({ id: 'a', d: [] })
+        await wo.save({ id: 'b', d: [1] })
+        assert.deepStrictEqual((await admin.query('SELECT d FROM sjs.tjs ORDER BY id')).rows, [{ d: [] }, { d: [1] }])
+    })
+
+    it('an array that has no JSON form, and an array for a column that does not exist, fail like other values do', async function() {
+        let t = await mkTable('b JSONB')
+        let circ = []
+        circ.push(circ)
+        for (let [row, re] of [[{ id: 'a', b: [1n] }, /BigInt/], [{ id: 'a', b: circ }, /circular/], [{ id: 'a', zz: [1] }, /column "zz" of relation "trow\d+" does not exist/]]) {
+            for (let op of ['insert', 'insertBulk']) {
+                let r = await settle(t.wo[op]([{ id: 'g' }, row]))
+                assert.ok(!r.ok, op)
+                assert.match(r.e.message, re)
+            }
+            assert.deepStrictEqual(await t.all(), [])
+            let r = await t.wo.save([{ id: 'g' }, row])
+            assert.deepStrictEqual(r.map((v) => v.ok), [1, 0])
+            assert.match(r[1].err, re)
+            await t.wo.del({ id: 'g' })
+        }
+    })
+
+    for (let autoInsert of [true, false]) {
+        it(`save, autoInsert ${autoInsert}: a string given to a JSON column is JSON text, also when it equals the stored string`, async function() {
+            let t = await mkTable('b JSONB, j JSON')
+            await t.wo.insert({ id: 'a', b: '"5"', j: '"abc"' })
+            assert.deepStrictEqual(await t.get('a', 'b, j'), { b: '5', j: 'abc' })
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', b: '5' }, { autoInsert }), mod(1))
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', b: '5' }, { autoInsert }), mod(0))
+            let r = await t.wo.save({ id: 'a', j: 'abc' }, { autoInsert })
+            assert.strictEqual(r[0].ok, 0)
+            assert.match(r[0].err, /invalid input syntax for type json/)
+            assert.deepStrictEqual(await t.get('a', 'b, j'), { b: 5, j: 'abc' })
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', j: '"abc"' }, { autoInsert }), mod(0))
+        })
+    }
+
 })

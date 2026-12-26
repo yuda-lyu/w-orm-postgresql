@@ -3,12 +3,15 @@
 //    含type鍵之物件(如GeoJSON)、Date、陣列、Buffer皆為一般值(不會被當成子查詢)
 // 2. 欄名於INSERT以雙引號引用並將內含之雙引號加倍; 含NUL或孤立代理字元之鍵為檢核錯誤
 // 3. UPDATE(save之autoInsert:false)之資料鍵須為識別字(含63 bytes與系統欄檢核), 不得為帶引號/點/空白之鍵; $inc/$dec/$custom等鍵不具特殊意義
-// 4. ON CONFLICT之主鍵名與更新欄一律雙引號引用, 更新欄與INSERT欄單同一來源(colsOf), 且略過值為undefined之鍵
+// 4. ON CONFLICT之主鍵名與更新欄一律雙引號引用, 更新欄與INSERT欄單同一來源(colsOf), 且略過值為undefined之鍵;
+//    save之語句(genUpsert)另帶WHERE, 存入後之內容與現值相同者不更新(R26); 其UPDATE(genUpdate)則一併回傳內容是否改變
 // 5. createTable之表名須為引用後僅由雙引號識別字構成者(cvTable), 欄名/主鍵名須為識別字(isColumnName)
+// 6. 驅動會存錯之值於寫入前換為驅動可正確送出者(R28): 第一層之ArrayBuffer與SharedArrayBuffer(bytesToBuffer), JSON欄之陣列(jsonArrays); Blob無從同步取得內容而為錯誤(hasBlob)
+import isEqual from 'lodash-es/isEqual.js'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
-import { cvColumn } from './cvFind.mjs'
-import { quoteTable, splitDots } from './buildSql.mjs'
+import { cvColumn, isDateValue } from './cvFind.mjs'
+import { ALIAS, quoteTable, splitDots } from './buildSql.mjs'
 export { quoteTable }
 
 
@@ -103,10 +106,11 @@ let colsOf = (r) => {
  *
  * @param {String} table 輸入表名(依quoteTable規則引用, 可含schema)
  * @param {Array} rows 輸入數據物件陣列
+ * @param {String} [alias=''] 輸入資料表別名, 供ON CONFLICT之WHERE引用現值, 空字串者不加
  * @returns {Object} 回傳{query,values}
  * @throws {Error} 沒有任何可寫入之欄位時拋出Error('no column to insert'); 欄名含NUL或孤立代理字元時拋出Error('invalid data key: ...')
  */
-export function genInsert(table, rows) {
+export function genInsert(table, rows, alias = '') {
     let ks = []
     let seen = new Set()
     for (let r of rows) {
@@ -135,9 +139,16 @@ export function genInsert(table, rows) {
         })
         return `(${cs.join(', ')})`
     })
-    let query = `insert into ${quoteTable(table)} (${ks.map(quoteKey).join(', ')}) values ${tuples.join(', ')}`
+    let as = alias === '' ? '' : ` as ${quoteKey(alias)}`
+    let query = `insert into ${quoteTable(table)}${as} (${ks.map(quoteKey).join(', ')}) values ${tuples.join(', ')}`
     return { query, values }
 }
+
+//ALIAS_OLD, genUpdate內更新前之列之別名
+let ALIAS_OLD = '$o'
+
+//rowOf, 由資料表別名(已引用)與欄名產生記錄表達式, 供*<>比對
+let rowOf = (t, ks) => `ROW(${ks.map((k) => `${t}.${quoteKey(k)}`).join(', ')})::record`
 
 /**
  * 產生ON CONFLICT子句(主鍵衝突時更新或跳過)
@@ -146,18 +157,182 @@ export function genInsert(table, rows) {
  * 值為undefined之鍵不在INSERT欄單內, 不更動既有欄亦不被引用; 無更新欄(或未給數據)時為DO NOTHING.
  * 主鍵名與欄名皆以quoteKey引用.
  *
+ * 給予alias者另加WHERE: 更新欄之現值與EXCLUDED(已依欄位型別轉換, 即存入後之內容)全部相同者不更新, 語句亦不回傳該列.
+ * 以記錄之*<>比對其內部表示而不用IS DISTINCT FROM: 後者依型別之相等運算子, 沒有該運算子之型別(json、point、xml等)使語句失敗,
+ * 且視citext之'A'與'a'、numeric之1.5與1.50為相同而遺失更新; *<>只在內容完全相同時才判為相同. 須轉型為record: ROW與ROW直接比對時*<>作用於各欄型別而不存在.
+ *
  * @param {String} pk 輸入主鍵名
  * @param {Object} [row] 輸入數據物件, 未給時為DO NOTHING
+ * @param {String} [alias=''] 輸入資料表別名, 須與genInsert所給者相同, 空字串者不加WHERE
  * @returns {String} 回傳ON CONFLICT子句
  * @throws {Error} 欄名含NUL或孤立代理字元時拋出Error('invalid data key: ...')
  */
-export function genConflict(pk, row) {
+export function genConflict(pk, row, alias = '') {
     let c = `ON CONFLICT (${quoteKey(pk)})`
     let ks = row ? colsOf(row).filter((k) => k !== pk) : []
     if (ks.length === 0) {
         return `${c} DO NOTHING`
     }
-    return `${c} DO UPDATE SET ${ks.map((k) => `${quoteKey(k)} = EXCLUDED.${quoteKey(k)}`).join(', ')}`
+    c = `${c} DO UPDATE SET ${ks.map((k) => `${quoteKey(k)} = EXCLUDED.${quoteKey(k)}`).join(', ')}`
+    if (alias === '') {
+        return c
+    }
+    return `${c} WHERE ${rowOf(quoteKey(alias), ks)} *<> ${rowOf('EXCLUDED', ks)}`
+}
+
+/**
+ * 產生save(autoInsert)之語句(參數化): 主鍵不存在則插入, 存在且內容不同則更新
+ *
+ * 回傳列之inserted: true為插入, false為更新; 沒有回傳列者為主鍵已存在而未更新(存入後之內容與現值相同, 或沒有可更新之欄).
+ *
+ * @param {String} table 輸入表名(依quoteTable規則引用, 可含schema)
+ * @param {String} pk 輸入主鍵名
+ * @param {Object} row 輸入數據物件
+ * @returns {Object} 回傳{query,values}
+ * @throws {Error} 同genInsert
+ */
+export function genUpsert(table, pk, row) {
+    let { query, values } = genInsert(table, [row], ALIAS)
+    return { query: `${query} ${genConflict(pk, row, ALIAS)} RETURNING (xmax = 0) AS inserted`, values }
+}
+
+/**
+ * 產生save(autoInsert為false)之語句(參數化): 只更新既有列, 並回報存入後之內容是否改變
+ *
+ * 回傳列之modified: 更新前後之內容不同為true. 沒有回傳列者為主鍵不存在.
+ * 新值須經欄位型別轉換後才能與現值比對, 於WHERE內無從取得, 故內容相同者仍執行更新, 只於RETURNING比對(比對方式同genConflict).
+ * 更新前之值由FROM內之子查詢取得並以FOR NO KEY UPDATE鎖定(與UPDATE非主鍵欄相同之鎖), 他方正在更新同一列時待其完成後取其最新值.
+ *
+ * @param {String} table 輸入表名(依quoteTable規則引用, 可含schema)
+ * @param {String} pk 輸入主鍵名
+ * @param {String|Number|Date} pkv 輸入主鍵值
+ * @param {Object} cols 輸入待更新之欄(不含主鍵, 至少一欄, 值皆不為undefined, 鍵已由cvColumns檢核)
+ * @param {Boolean} [isKnown=true] 輸入各欄是否皆為資料表既有之欄; 為false者不比對(一律視為改變), 欄不存在之錯誤由SET回報而帶表名
+ * @returns {Object} 回傳{query,values}
+ */
+export function genUpdate(table, pk, pkv, cols, isKnown = true) {
+    let ks = Object.keys(cols)
+    let tb = quoteTable(table)
+    let [now, old] = [ALIAS, ALIAS_OLD].map(quoteKey)
+    let where = `${quoteKey(pk)} = $${ks.length + 1}`
+    let sets = ks.map((k, i) => `${quoteKey(k)} = $${i + 1}`).join(', ')
+    let values = [...ks.map((k) => cols[k]), pkv]
+    if (!isKnown) {
+        return { query: `update ${tb} set ${sets} where ${where} returning true as modified`, values }
+    }
+    let from = `(select ${ks.map(quoteKey).join(', ')} from ${tb} where ${where} for no key update) as ${old}`
+    return {
+        query: `update ${tb} as ${now} set ${sets} from ${from} where ${now}.${where} returning ${rowOf(old, ks)} *<> ${rowOf(now, ks)} as modified`,
+        values,
+    }
+}
+
+//oidsJson, 驅動會解析為JS值之JSON欄型別(json、jsonb)之oid, 為PostgreSQL之固定值
+let oidsJson = [114, 3802]
+
+//cvFields, 逐一轉換一筆數據之第一層欄位值(自有可列舉屬性), 皆無異動時回傳原物件, 有異動時另建新物件: 列可能即為呼叫端之物件(無法複製者), 不得改寫
+let cvFields = (row, fun) => {
+    let ks = Object.keys(row)
+    let vs = ks.map((k) => row[k])
+    let ts = vs.map((v, i) => fun(v, ks[i]))
+    if (ts.every((t, i) => Object.is(t, vs[i]))) {
+        return row
+    }
+    let r = Object.create(Object.getPrototypeOf(row))
+    ks.forEach((k, i) => {
+        Object.defineProperty(r, k, { __proto__: null, value: ts[i], enumerable: true, writable: true, configurable: true }) //描述子null原型, 免受Object.prototype.get/set汙染
+    })
+    return r
+}
+
+//ArrayBuffer、SharedArrayBuffer、Blob以instanceof判定(同w-orm-lmdb): 每一欄值皆須判定, 以內部槽判定者(wsemi之isab、isblob)對其他值每次耗時數微秒, 大批寫入時逾其餘檢核之總和
+/**
+ * 將一筆數據第一層之ArrayBuffer與SharedArrayBuffer換為同一段記憶體之Buffer(R28)
+ *
+ * 驅動以Buffer送出型別陣列與DataView所指之範圍, 故不在此處置; ArrayBuffer與SharedArrayBuffer則被當成一般物件而送出{}.
+ *
+ * @param {Object} row 輸入數據物件
+ * @returns {Object} 回傳數據物件, 沒有此類值者為原物件, 否則為新物件
+ */
+export function bytesToBuffer(row) {
+    return cvFields(row, (v) => v instanceof ArrayBuffer || v instanceof SharedArrayBuffer ? Buffer.from(v) : v)
+}
+
+/**
+ * 判定一筆數據第一層是否有Blob(含File), 其內容只能非同步取得, 驅動會送出{}(R28)
+ *
+ * 自帶toPostgres或toJSON者以其回傳值存入, 不在此列.
+ *
+ * @param {Object} row 輸入數據物件
+ * @returns {Boolean} 回傳是否有Blob布林值
+ */
+export function hasBlob(row) {
+    return Object.keys(row).some((k) => row[k] instanceof Blob && typeof row[k].toPostgres !== 'function' && typeof row[k].toJSON !== 'function')
+}
+
+/**
+ * 判定一筆數據第一層是否有陣列, 有者須知欄位型別才能決定送出之形式(R28)
+ *
+ * @param {Object} row 輸入數據物件
+ * @returns {Boolean} 回傳是否有陣列布林值
+ */
+export function hasArray(row) {
+    return Object.keys(row).some((k) => Array.isArray(row[k]))
+}
+
+/**
+ * 將一筆數據內JSON欄之陣列換為以JSON.stringify送出者(R28)
+ *
+ * 驅動將陣列一律以PostgreSQL陣列之文字({1,2})送出, 對JSON欄而言[]成為{}, 其餘不是有效之JSON.
+ * 以toPostgres包裝而不在此序列化: 無法序列化者(循環、bigint等)與物件值同由驅動回報.
+ *
+ * @param {Object} row 輸入數據物件
+ * @param {Array} fields 輸入資料表各欄, 即驅動查詢結果之fields(用其name與dataTypeID)
+ * @returns {Object} 回傳數據物件, 沒有須轉換者為原物件, 否則為新物件
+ */
+export function jsonArrays(row, fields) {
+    let isJson = (k) => fields.some((f) => f.name === k && oidsJson.includes(f.dataTypeID))
+    return cvFields(row, (v, k) => Array.isArray(v) && isJson(k) ? { toPostgres: () => JSON.stringify(v) } : v)
+}
+
+//isPrim, 非null之純量(驅動以其文字送出)
+let isPrim = (v) => ['string', 'number', 'boolean', 'bigint'].includes(typeof v)
+
+/**
+ * 判定一欄之待寫入值存入後是否與現值相同(save之快速路徑, R26)
+ *
+ * 只在能確定相同時回傳true, 其餘(含須由資料庫轉換才知者, 如日期字串、NUMERIC(p,s)之捨入、CHAR(n)之補空白)回傳false而照常送出語句:
+ * 1. JSON欄之字串一律不判為相同: 送入之字串為JSON文字('5'存入後為數字5), 讀回之字串為其內容, 兩者相等不代表相同; 解析後再比對亦不可, 其數字可能超出JS之精度.
+ * 2. 與讀回之值相同者.
+ * 3. JSON欄: 以JSON.stringify送出之物件與陣列, 以其文字解析後比對(值為undefined之鍵不存在, 陣列內之undefined、NaN為null, Date為字串).
+ *    讀回為null者無從分辨JSON之null與NULL, 不判為相同.
+ * 4. 其餘欄: 兩者皆為純量而文字相同者(如BIGINT與NUMERIC欄讀回為字串'5', 待寫入為數字5).
+ *
+ * @param {*} v 輸入待寫入值, 不為undefined
+ * @param {*} cur 輸入以驅動讀回之現值
+ * @param {Integer} [oid] 輸入該欄型別之oid, 即驅動查詢結果fields之dataTypeID
+ * @returns {Boolean} 回傳是否相同布林值
+ */
+export function isSameStored(v, cur, oid) {
+    let isJson = oidsJson.includes(oid)
+    if (isJson && typeof v === 'string') {
+        return false
+    }
+    if (isEqual(v, cur)) {
+        return true
+    }
+    if (!isJson) {
+        return isPrim(v) && isPrim(cur) && String(v) === String(cur)
+    }
+    if (v === null || typeof v !== 'object' || cur === null || isDateValue(v) || ArrayBuffer.isView(v)) {
+        return false //不以JSON.stringify送出者
+    }
+    try {
+        return typeof v.toPostgres !== 'function' && isEqual(JSON.parse(JSON.stringify(v)), cur)
+    }
+    catch (err) {
+        return false //無法序列化者(循環、bigint、toJSON拋錯)照常送出, 由驅動回報
+    }
 }
 
 /**
