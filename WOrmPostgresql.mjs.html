@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#hasArray">hasArray</a></li><li><a href="global.html#hasBlob">hasBlob</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#blobColOf">blobColOf</a></li><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isLongName">isLongName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#needTypes">needTypes</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li><li><a href="global.html#unfitOf">unfitOf</a></li></ul>
     
 </nav>
 
@@ -59,6 +59,7 @@ import iseobj from 'wsemi/src/iseobj.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
 import isnbr from 'wsemi/src/isnbr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
+import maskDiagCtrl from 'wsemi/src/maskDiagCtrl.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import evem from 'wsemi/src/evem.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
@@ -73,9 +74,10 @@ import isobj from 'wsemi/src/isobj.mjs'
 import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { cvFind, cvOrder, cvKey, isDateValue, dateTimeOf } from './cvFind.mjs'
-import { genInsert, genConflict, genUpsert, genUpdate, isSameStored, bytesToBuffer, hasBlob, hasArray, jsonArrays, cvColumns, quoteKey, quoteTable, isColumnName, cvTable } from './cvWrite.mjs'
+import { genInsert, genConflict, genUpsert, genUpdate, isSameStored, bytesToBuffer, blobColOf, needTypes, unfitOf, jsonArrays, cvColumns, quoteKey, quoteTable, isColumnName, cvTable } from './cvWrite.mjs'
 import lowerFindEq from 'wsemi/src/lowerFindEq.mjs'
-import { buildSelect, buildDelete, isSysCol } from './buildSql.mjs'
+import { buildSelect, buildDelete, isSysCol, isLongName, LONG_NAME } from './buildSql.mjs'
+import cloneRow, { cloneData } from './cloneRow.mjs'
 
 
 /**
@@ -89,7 +91,7 @@ import { buildSelect, buildDelete, isSysCol } from './buildSql.mjs'
  *
  * 字串良構(w-orm系列規則，檢核由wsemi之chkOrmStr、chkOrmData單一擁有，錯誤訊息固定詞彙、不回顯值)：
  * 1. 主鍵值：字串不得含孤立代理字元(UTF-8送出會變為U+FFFD而指到他列)與NUL；insert、insertBulk整批reject(invalid id: &lt;原因> at [data[&lt;k>].&lt;主鍵名>])，save對此類主鍵與資料之違規逐筆回ok:0與err，del逐筆回ok:0與err，selectByPk回傳null。
- * 2. 寫入資料：字串值與鍵名(含巢狀物件、陣列元素)不得含孤立代理字元，insert、insertBulk整批reject(invalid data: &lt;原因> at [data[&lt;k>].&lt;路徑>])，save該筆回ok:0；值之NUL不屬共用檢核(由PostgreSQL自身拒收)，寫入之頂層鍵含NUL者另於連線之前拒收(invalid data key: contains NUL at [data[&lt;k>].&lt;invalid key>])。U+FFFD與成對代理(emoji等)為良構，照常寫入。
+ * 2. 寫入資料：字串值與鍵名(含巢狀物件、陣列元素)不得含孤立代理字元，insert、insertBulk整批reject(invalid data: &lt;原因> at [data[&lt;k>].&lt;路徑>])，save該筆回ok:0；值之NUL不屬共用檢核(由PostgreSQL自身拒收)，寫入之頂層鍵含NUL或逾63位元組者另於連線之前拒收(invalid data key: &lt;原因> at [data[&lt;k>].&lt;invalid key>])。U+FFFD與成對代理(emoji等)為良構，照常寫入。
  * 3. 建構設定：opt.url、opt.db、opt.cl含孤立代理字元或NUL者建構即throw Error('invalid opt.&lt;名>: &lt;原因>')。
  * 讀取即拋錯之輸入(R19，探針由wsemi之chkReadable單一擁有)：資料容器(insert、insertBulk、save、del之data，createTable之樣本)、option與option.returnList、selectByPk之主鍵、order、createTable之cl與pk引數、建構之opt與其成員，
  * 若讀取即拋錯(已撤銷之Proxy、Symbol.toStringTag拋錯、ownKeys等陷阱拋錯、陣列length或[0]拋錯)，判斷函數雖回false，仍依原失敗通道拒絕而不當成[未給]或[空輸入]：
@@ -309,6 +311,11 @@ function WOrmPostgresql(opt = {}) {
     reasonsWf['string contains lone surrogate'] = true
     reasonsWf['string contains NUL'] = true
 
+    //getUnfitMsg, 值無法存入其欄之錯誤訊息(R28), what為值之名稱, k為該筆在批次內之索引, col為欄名(呼叫端之資料鍵, 其控制字元換為?); 不回顯值
+    function getUnfitMsg(what, k, col) {
+        return `invalid data: ${what} can not be stored at [data[${k}].${maskDiagCtrl(col)}]`
+    }
+
     //rowErrOf, 一筆數據寫入前之檢核, 合格回傳null, 否則回傳{ msg, perRow }(R17):
     //v為待寫入之複本(cloneDeep後), 其主鍵即使用之主鍵; c為v之獨立檢核複本(同一時刻由v再cloneDeep而得, 其間未執行任何呼叫端程式碼, 內容與v相同),
     //供chkOrmData走訪: chkOrmData會呼叫存取器(含cloneDeep保留之繼承getter)一次取值, 其副作用只落在c, 不會令v(其後實際寫入者)與已檢核者不同;
@@ -331,16 +338,20 @@ function WOrmPostgresql(opt = {}) {
             return { msg: `invalid data: ${r.reason} at [${r.path}]`, perRow: true }
         }
         //寫入欄名(頂層自有可列舉且值非undefined之鍵)含NUL者: NUL不屬共用檢核(chkOrmData預設不檢), 但令extended協定之Parse截斷, 與cvWrite之colsOf同判準(該處為縱深), 此處先於連線拒收;
-        //訊息不屬共用詞彙(invalid data key), 不回顯鍵名; 孤立代理之鍵已於上一步拒收
-        let ks = Object.keys(v)
-        for (let i = 0; i &lt; ks.length; i++) {
-            if (v[ks[i]] !== undefined &amp;&amp; chkOrmStr(ks[i]) !== null) {
-                return { msg: `invalid data key: contains NUL at [data[${k}].&lt;invalid key>]`, perRow: true }
+        //過長者(isLongName)被伺服器截短而寫入他欄(R28), 其型別亦無從由查得之各欄得知; 訊息不屬共用詞彙(invalid data key), 不回顯鍵名; 孤立代理之鍵已於上一步拒收
+        for (let c of Object.keys(v)) {
+            if (v[c] === undefined) {
+                continue
+            }
+            let why = chkOrmStr(c) !== null ? 'contains NUL' : isLongName(c) ? LONG_NAME : ''
+            if (why !== '') {
+                return { msg: `invalid data key: ${why} at [data[${k}].&lt;invalid key>]`, perRow: true }
             }
         }
         //Blob(含File)之內容只能非同步取得, 驅動會存為{}而不報錯(R28)
-        if (hasBlob(v)) {
-            return { msg: `invalid data: a Blob can not be stored at [data[${k}]]`, perRow: true }
+        let col = blobColOf(v)
+        if (col !== undefined) {
+            return { msg: getUnfitMsg('a Blob', k, col), perRow: true }
         }
         return null
     }
@@ -660,7 +671,7 @@ function WOrmPostgresql(opt = {}) {
     //複製之後讀取複本(如原型上之存取器、繼承之存取器)所拋者不在此列(既有之外來錯誤出口, 見帳本R19已知限制)
     let cloneInput = (data) => {
         try {
-            return cloneDeep(data)
+            return cloneData(data) //含位元組值之內容: 呼叫端於呼叫後改動原值, 不影響存入者(R28 S80)
         }
         catch (err) {
             throw mkReadErr('data')
@@ -790,7 +801,7 @@ function WOrmPostgresql(opt = {}) {
         if (_cache !== null) {
             let key = getCacheKey(find, order)
             if (Object.prototype.hasOwnProperty.call(_cache, key)) {
-                return cloneDeep(_cache[key]) //與外部使用數據脫勾
+                return cloneData(_cache[key]) //與外部使用數據脫勾
             }
         }
         return null
@@ -805,7 +816,7 @@ function WOrmPostgresql(opt = {}) {
             _cache = Object.create(null) //null原型: 查找不致命中Object.prototype上被汙染之同名屬性
         }
         let key = getCacheKey(find, order)
-        _cache[key] = cloneDeep(data) //與外部使用數據脫勾
+        _cache[key] = cloneData(data) //與外部使用數據脫勾
     }
 
     //insertBatches, 分批送出插入語句並以交易包覆, 回傳實際插入筆數(returnPk為true者另回傳逐筆結果list), 供insert與insertBulk共用
@@ -825,11 +836,18 @@ function WOrmPostgresql(opt = {}) {
     //returnPk為false者語句、結果與修前相同
     let insertBatches = async (client, data, useConflict, returnPk = false) => {
 
-        //有陣列值者先查各欄型別, JSON欄之陣列改以JSON送出(R28); 沒有陣列值者不多送查詢;
+        //有陣列或位元組值者先查各欄型別, 會存成他值者拒絕, JSON欄之陣列改以JSON送出(R28); 沒有此類值者不多送查詢;
         //於交易之前查詢, 失敗時無須回滾. data只於此函數內更換, 事件之資料仍為原陣列
-        if (data.some(hasArray)) {
+        if (data.some(needTypes)) {
             let r = await pgRun(client, pgq(`select * from ${quoteTable(cl)} limit 0`, []))
-            data = data.map((v) => jsonArrays(v, get(r, 'fields', [])))
+            let fields = get(r, 'fields', [])
+            data = data.map((v, k) => {
+                let u = unfitOf(v, fields)
+                if (u !== null) {
+                    throw new Error(getUnfitMsg(u.what, k, u.col))
+                }
+                return jsonArrays(v, fields)
+            })
         }
 
         //nCols, 取各筆欄位數之最大值
@@ -1389,9 +1407,14 @@ function WOrmPostgresql(opt = {}) {
      * 可讀而型別不符者照既有(data回空結果、option.returnList非布林視為false)；沒有資料時仍檢核option。
      * [{}]為一列沒有主鍵之資料，整批reject；不在陣列內之單一{}為沒有資料。
      * 值為undefined之欄視為未給，該欄為其預設值或NULL；JSON欄之物件內值為undefined之鍵不存入，陣列內之undefined存為null。
-     * 列之第一層欄位值為Buffer、型別陣列、DataView、ArrayBuffer、SharedArrayBuffer者以其所指之位元組存入；為Blob(含File)者因內容只能非同步取得而整批reject(invalid data: a Blob can not be stored at [data[&lt;k>]])，不連線。
-     * 位於物件或陣列內者不轉換，存入JSON.stringify之結果。
-     * 陣列於JSON、JSONB欄以JSON存入，於其他型別之欄以PostgreSQL陣列存入；任一筆之第一層欄位值為陣列時，於交易之前多送一句查詢以得知各欄型別(須有該表之SELECT權限)，沒有陣列值時不多送。
+     * 列之第一層欄位值為Buffer、型別陣列、DataView、ArrayBuffer、SharedArrayBuffer者以其所指之位元組送出：BYTEA欄存入該內容，文字類、JSON、UUID等欄由資料庫依內容存入或拒絕。
+     * 陣列於JSON、JSONB欄以JSON存入，於其他型別之欄以PostgreSQL陣列存入。位元組值位於物件或陣列之內者不轉換，存入JSON.stringify之結果。自帶toPostgres之物件為驅動之自訂出口，照其回傳值送出而不檢核。
+     * 下列各項整批reject且不寫入任何一筆，訊息指出最小索引之不合格筆與其欄名而不回顯值：
+     * (1)數值、日期、時間、布林欄之位元組值：invalid data: bytes can not be stored at [data[&lt;k>].&lt;欄名>]；
+     * (2)BYTEA欄之陣列：invalid data: an array can not be stored at [data[&lt;k>].&lt;欄名>]；
+     * (3)Blob(含File)，其內容只能非同步取得：invalid data: a Blob can not be stored at [data[&lt;k>].&lt;欄名>]，不連線；
+     * (4)逾63位元組(UTF-8)之欄名，資料庫會截短而指到他欄：invalid data key: column name is too long (> 63 bytes) at [data[&lt;k>].&lt;invalid key>]，不連線。
+     * 任一筆之第一層欄位值為位元組或陣列時，於交易之前多送一句查詢以得知各欄型別，故須有該表之SELECT權限，沒有此類值時不多送；寫入期間不要變更欄之型別，否則以變更前之型別判定。
      *
      * option.returnList為true時改回傳與輸入等長且保序之逐筆陣列，令呼叫端得知[是哪幾筆]為新數據，
      * 而非僅知[有幾筆]。各元素之n恆為1、ok恆為1，因insert之任何錯誤皆屬整批性錯誤而reject，
@@ -1569,7 +1592,7 @@ function WOrmPostgresql(opt = {}) {
      * 且主鍵檢查於任何寫入之前一次完成，故整批reject時同批之有效筆數亦不會被寫入。
      * 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名含孤立代理字元者，同樣於連線之前整批reject(訊息格式同insert)。
      * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
-     * [{}]、值為undefined之欄、位元組、Blob與陣列之處置同insert。
+     * [{}]、值為undefined之欄、位元組、陣列、Blob與過長欄名之處置同insert；有位元組或陣列時同樣於交易之前多送一句查詢而須有該表之SELECT權限。
      * 關閉連線失敗與COMMIT無從確認者之處置同insert；COMMIT無從確認者須先查明該批是否已寫入，已寫入者重試會因主鍵衝突整批reject。
      *
      * @memberOf WOrmPostgresql
@@ -1712,7 +1735,9 @@ function WOrmPostgresql(opt = {}) {
      * 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名(含巢狀、陣列元素)含孤立代理字元、寫入之頂層鍵含NUL者，於連線之前檢出，
      * 該筆回ok:0(n為1、nInserted與nModified為0，沿用save逐筆失敗之既有形狀)與err(invalid id|data: &lt;原因> at [data[&lt;k>]...]，固定詞彙、不回顯值)且不送查詢，
      * 同批其他筆照常，每筆失敗發1次error事件。
-     * 列之第一層欄位值為位元組或陣列之處置同insert(各欄型別取自寫入前之查詢，不另送語句)；為Blob(含File)者該筆回ok:0與err(invalid data: a Blob can not be stored at [data[&lt;k>]])且不送查詢，同批其他筆照常。
+     * 列之第一層欄位值為位元組或陣列者，存入之內容與不可存入之判準同insert；各欄型別取自每筆寫入前讀取現值之查詢，不另送語句。該查詢恆送出，故恆須有該表之SELECT權限。
+     * 不可存入之值與逾63位元組之欄名只使該筆回ok:0與err(訊息同insert)，不送寫入語句，同批其他筆照常；未開啟autoInsert時，過長之欄名同其他非識別字之鍵，整批reject。
+     * 寫入途中發出之事件(逐筆失敗之error、逐筆新增之change)所帶之列為獨立之複本，訂閱函數改動其內容(含Buffer)不影響存入者。
      * data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋錯之存取器、資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.autoInsert: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
      * 關閉連線失敗者不影響結果：整批未失敗者仍resolve逐筆結果並發change事件，整批失敗者仍以原錯誤reject；關閉之失敗走診斷輸出(標籤client end failed)。
      * 各筆自行提交、不包交易：整批reject時其前各筆可能已寫入。err為'query timeout'之筆結果不明(可能已寫入)，其餘ok:0之筆確定未寫入。
@@ -1840,7 +1865,7 @@ function WOrmPostgresql(opt = {}) {
                     }
 
                     //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
-                    emitError('save', [cloneDeep(v)], rest.err)
+                    emitError('save', [cloneRow(v)], rest.err)
 
                     return rest
                 }
@@ -1870,6 +1895,25 @@ function WOrmPostgresql(opt = {}) {
 
                     //fields, 查無該列者亦有
                     fields = get(r, 'fields', [])
+
+                    //check, 會存成他值者為該筆失敗, 不送寫入語句(R28)
+                    let u = unfitOf(cols, fields)
+                    if (u !== null) {
+
+                        //rest
+                        rest = {
+                            n: 1,
+                            nInserted: 0,
+                            nModified: 0,
+                            ok: 0,
+                            err: getUnfitMsg(u.what, k, u.col),
+                        }
+
+                        //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
+                        emitError('save', [cloneRow(v)], rest.err)
+
+                        return rest
+                    }
 
                     //rows
                     let rows = get(r, 'rows')
@@ -1955,7 +1999,7 @@ function WOrmPostgresql(opt = {}) {
                         }
 
                         //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
-                        emitError('save', [cloneDeep(v)], rest.err)
+                        emitError('save', [cloneRow(v)], rest.err)
 
                         return rest
                     }
@@ -2095,12 +2139,12 @@ function WOrmPostgresql(opt = {}) {
 
                 //emit, 該筆經插入而產生者另發mode為insert之change事件, 供呼叫端區辨新增與更新
                 if (rest.nInserted === 1) {
-                    emitChange('insert', [cloneDeep(v)], rest)
+                    emitChange('insert', [cloneRow(v)], rest)
                 }
 
                 //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
                 if (rest.ok === 0) {
-                    emitError('save', [cloneDeep(v)], rest.err)
+                    emitError('save', [cloneRow(v)], rest.err)
                 }
 
                 return rest
@@ -2246,7 +2290,7 @@ function WOrmPostgresql(opt = {}) {
                     }
 
                     //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次; 給複本, 訂閱函數改寫之不影響其後之change事件
-                    emitError('del', [cloneDeep(v)], rest.err)
+                    emitError('del', [cloneRow(v)], rest.err)
 
                     return rest
                 }
@@ -2288,7 +2332,7 @@ function WOrmPostgresql(opt = {}) {
 
                 //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次; 給複本, 訂閱函數改寫之不影響其後之change事件
                 if (rest.ok === 0) {
-                    emitError('del', [cloneDeep(v)], rest.err)
+                    emitError('del', [cloneRow(v)], rest.err)
                 }
 
                 return rest
@@ -2512,7 +2556,7 @@ export default WOrmPostgresql
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 01:29:22 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 13:54:50 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
