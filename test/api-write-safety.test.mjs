@@ -14,7 +14,7 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 //  W3 包裝物件(Object(5) 等)、非 Date 物件、裝飾過之 Date 之主鍵值為無效主鍵(首尾皆 $ 之字串已改為一般字面值, 見 S6)
 //  S5 整批 reject 時資料不變, 於 reject 前發一次 error 事件, reject 之值為 Error
 //  S6 以主鍵值構成之條件不得因主鍵值為 $..$ 字串而命中全部(新版: $..$ 主鍵值為一般字面值, 恆為綁定參數)
-//  R28 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入, 為Blob者明確失敗; JSON、JSONB欄收到之陣列以JSON存入
+//  R28 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入, 為Blob者明確失敗; JSON、JSONB欄收到之陣列以JSON存入; 數值、日期、布林欄之位元組值與BYTEA欄之陣列明確失敗
 //  R24 伺服器端之語句上限(opt.queryTimeoutMs): 逾時之語句由PostgreSQL取消(57014)且不於其後生效; 角色層與連線字串自帶者之優先序
 //行為變更(mongo-sql → knex): 欄名 Infinity 合法; 系統欄名 ctid tableoid xmin xmax cmin cmax 拒收; 預引號表名可用於所有函數; $nin 不再受表名限制
 
@@ -2142,19 +2142,142 @@ describe('write: bytes, Blob, and arrays in JSON columns (R28)', function() {
 
     it('a Blob and a File: insert and insertBulk write nothing, save fails that row and writes the others', async function() {
         let t = await mkTable('b BYTEA, x TEXT, j JSONB')
-        let msg = 'invalid data: a Blob can not be stored at [data[1]]'
+        let msg = (c) => `invalid data: a Blob can not be stored at [data[1].${c}]`
         for (let v of [new Blob(['ab']), new File(['ab'], 'f.txt')]) {
             for (let c of ['b', 'x', 'j']) {
                 for (let op of ['insert', 'insertBulk']) {
                     let r = await settle(t.wo[op]([{ id: 'a' }, { id: 'b', [c]: v }]))
-                    assert.ok(!r.ok && r.e.message === msg, op)
+                    assert.ok(!r.ok && r.e.message === msg(c), op)
                 }
             }
         }
         assert.deepStrictEqual(await t.all(), [])
         let r = await t.wo.save([{ id: 'a', x: '1' }, { id: 'b', b: new Blob(['ab']) }, { id: 'c', x: '3' }])
-        assert.deepStrictEqual(r.map((v) => [v.ok, v.nInserted, v.err]), [[1, 1, undefined], [0, 0, msg], [1, 1, undefined]])
+        assert.deepStrictEqual(r.map((v) => [v.ok, v.nInserted, v.err]), [[1, 1, undefined], [0, 0, msg('b')], [1, 1, undefined]])
         assert.deepStrictEqual((await t.all()).map((v) => v.id), ['a', 'c'])
+    })
+
+    //TYPES_NO, 數值、日期、布林各型別, 與其可存入之值; 驅動以二進位格式送出位元組值, 長度恰為該型別所用者會存成他值
+    let TYPES_NO = {
+        'BOOLEAN': true,
+        'SMALLINT': 5,
+        'INTEGER': 5,
+        'BIGINT': 5,
+        'OID': 5,
+        'REAL': 1.5,
+        'DOUBLE PRECISION': 1.5,
+        'NUMERIC(20, 4)': 1.5,
+        'MONEY': 1.5,
+        'DATE': '2026-01-02',
+        'TIME': '10:20:30',
+        'TIMETZ': '10:20:30+08',
+        'TIMESTAMP': '2026-01-02 10:20:30',
+        'TIMESTAMPTZ': '2026-01-02T10:20:30Z',
+        'INTERVAL': '1 day',
+        'tdint': 5,
+    }
+    let kinds = [
+        ...[0, 1, 2, 4, 8, 12, 16].map((n) => Buffer.alloc(n)),
+        Buffer.from('1234'), new Int32Array([5]), new DataView(new ArrayBuffer(8)), new Uint8Array(4).buffer, new SharedArrayBuffer(8),
+    ]
+    it(`bytes in a numeric, date or boolean column: insert and insertBulk write nothing, save fails that row and writes the others (${Object.keys(TYPES_NO).length} types, ${kinds.length} values)`, async function() {
+        await admin.query('CREATE DOMAIN tdint AS INTEGER')
+        let msg = (k) => `invalid data: bytes can not be stored at [data[${k}].b]`
+        for (let [tp, good] of Object.entries(TYPES_NO)) {
+            let t = await mkTable(`b ${tp}, x TEXT`)
+            await t.wo.insert({ id: 'old', b: good })
+            let old = await t.get('old')
+            assert.ok(old.b !== null, tp)
+            for (let op of ['insert', 'insertBulk']) {
+                for (let v of kinds) {
+                    let r = await settle(t.wo[op]([{ id: 'a' }, { id: 'b', b: v }]))
+                    assert.ok(!r.ok && r.e.message === msg(1), `${tp} ${op}`)
+                }
+            }
+            assert.strictEqual(t.evs.length, kinds.length * 2, tp)
+            for (let autoInsert of [true, false]) {
+                let r = await t.wo.save([...kinds.map((v, i) => ({ id: i % 2 ? 'old' : `n${i}`, b: v })), { id: 'old', x: String(autoInsert) }], { autoInsert })
+                assert.deepStrictEqual(r, [...kinds.map((v, k) => ({ n: 1, nInserted: 0, nModified: 0, ok: 0, err: msg(k) })), ...mod(1)], tp)
+                assert.deepStrictEqual(await t.all(), [{ ...old, x: String(autoInsert) }], tp)
+            }
+        }
+    })
+
+    it('a field name longer than 63 bytes, whose first 63 bytes are the name of a column: insert and insertBulk write nothing, save fails that row and writes the others; a name of 63 bytes is stored', async function() {
+        for (let name of ['n'.repeat(63), '中'.repeat(21), 'é'.repeat(31) + 'x', '😀'.repeat(15) + 'xyz']) {
+            let t = await mkTable(`"${name}" INTEGER`)
+            let msg = 'invalid data key: column name is too long (> 63 bytes) at [data[1].<invalid key>]'
+            //對照: 伺服器只取前63位元組, 寫入另一欄而不報錯
+            await admin.query({ text: `INSERT INTO "${t.cl}" (id, "${name}x") VALUES ('z', 7)`, queryMode: 'extended' })
+            assert.strictEqual((await t.get('z'))[name], 7)
+            await t.wo.del({ id: 'z' })
+            for (let op of ['insert', 'insertBulk']) {
+                let r = await settle(t.wo[op]([{ id: 'a' }, { id: 'b', [`${name}x`]: 5 }]))
+                assert.ok(!r.ok && r.e.message === msg, op)
+            }
+            assert.deepStrictEqual(await t.all(), [])
+            for (let k of [name, `${name}x`]) {
+                let r = await t.wo.save([{ id: 'a', [name]: 1 }, { id: 'a', [k]: 5 }, { id: 'c', [name]: 3 }])
+                let want = k === name ? 5 : 1
+                assert.deepStrictEqual([r[1].ok, r[1].err], k === name ? [1, undefined] : [0, msg])
+                assert.deepStrictEqual((await t.all()).map((v) => [v.id, v[name]]), [['a', want], ['c', 3]])
+            }
+            let r = await settle(t.wo.save([{ id: 'a', [`${name}x`]: 5 }], { autoInsert: false }))
+            assert.ok(!r.ok)
+            assert.match(r.e.message, name.startsWith('😀') ? /^invalid data\[0\]: unsupported column name/ : /^invalid data\[0\]: column name is too long \(> 63 bytes\)$/) //既有: 非識別字先於長度
+            await t.wo.insertBulk({ id: 'd', [name]: 4 })
+            assert.strictEqual((await t.get('d'))[name], 4)
+        }
+    })
+
+    it('an array in a BYTEA column (also a domain over it): insert and insertBulk write nothing, save fails that row and writes the others', async function() {
+        await admin.query('CREATE DOMAIN tdbytea AS BYTEA')
+        let msg = 'invalid data: an array can not be stored at [data[1].b]'
+        for (let tp of ['BYTEA', 'tdbytea']) {
+            let t = await mkTable(`b ${tp}`)
+            for (let v of [[1, 2, 255], [], ['a']]) {
+                for (let op of ['insert', 'insertBulk']) {
+                    let r = await settle(t.wo[op]([{ id: 'a' }, { id: 'b', b: v }]))
+                    assert.ok(!r.ok && r.e.message === msg, op)
+                }
+                assert.deepStrictEqual(await t.all(), [])
+                let r = await t.wo.save([{ id: 'a' }, { id: 'b', b: v }, { id: 'c', b: 'c' }])
+                assert.deepStrictEqual(r.map((v) => [v.ok, v.nInserted, v.err]), [[1, 1, undefined], [0, 0, msg], [1, 1, undefined]])
+                assert.deepStrictEqual((await t.all()).map((v) => v.id), ['a', 'c'])
+                await t.wo.del([{ id: 'a' }, { id: 'c' }])
+            }
+        }
+    })
+
+    for (let [wn, way, seed] of ways) {
+        it(`${wn}: null, strings in a BYTEA column, and bytes that PostgreSQL reads as the text or the UUID they hold, are stored as before`, async function() {
+            let t = await mkTable('b BYTEA, x TEXT, v VARCHAR(20), u UUID, j JSON')
+            let rows = [
+                [{ b: null, x: null, u: null }, { b: null, x: null, v: null, u: null, j: null }],
+                [{ b: 'abc' }, { b: Buffer.from('abc'), x: null, v: null, u: null, j: null }],
+                [{ b: '\\x4142' }, { b: Buffer.from('AB'), x: null, v: null, u: null, j: null }],
+                [{ x: Buffer.from('中文'), v: new Uint8Array([97, 98]), u: Buffer.from('0b9f1c2e111142228333abcdefabcdef', 'hex'), j: Buffer.from('{"a":1}') }, { b: null, x: '中文', v: 'ab', u: '0b9f1c2e-1111-4222-8333-abcdefabcdef', j: { a: 1 } }],
+            ]
+            for (let [i, [cols, want]] of rows.entries()) {
+                let id = `k${i}`
+                if (seed) {
+                    await t.wo.insert({ id })
+                }
+                await way(t.wo, { id, ...cols })
+                assert.deepStrictEqual(await t.get(id), { id, ...want })
+            }
+            assert.deepStrictEqual(t.evs, [])
+        })
+    }
+
+    it('bytes that are not valid UTF-8 in a TEXT column, and bytes of another length in a UUID column, are refused by PostgreSQL', async function() {
+        let t = await mkTable('x TEXT, u UUID')
+        for (let [cols, re] of [[{ x: Buffer.from([255, 254]) }, /invalid byte sequence/], [{ x: Buffer.from([65, 0]) }, /invalid byte sequence/], [{ u: Buffer.from('abc') }, /insufficient data|incorrect binary data/]]) {
+            let r = await settle(t.wo.insert([{ id: 'a' }, { id: 'b', ...cols }]))
+            assert.ok(!r.ok)
+            assert.match(r.e.message, re)
+        }
+        assert.deepStrictEqual(await t.all(), [])
     })
 
     //arrays, [待寫入之陣列, 存入後讀回者]

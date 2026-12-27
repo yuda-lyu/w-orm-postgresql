@@ -23,13 +23,26 @@ let defProp = Object.defineProperty
 export let isSysCol = (c) => SYSCOLS.has(c)
 
 /**
+ * 是否為超過PostgreSQL識別字上限之名稱(63 bytes, 以UTF-8計, 伺服器編碼須為UTF8)
+ *
+ * 超過者被伺服器靜默截斷而可能指到他欄或他表. 此上限之單一擁有者: 條件、排序與UPDATE之欄名(checkColumn), 寫入之資料鍵, createTable之表名皆用之.
+ *
+ * @param {String} c 名稱
+ * @returns {Boolean} 回傳是否過長
+ */
+export let isLongName = (c) => Buffer.byteLength(c, 'utf8') > 63
+
+//LONG_NAME, 名稱過長之訊息
+export let LONG_NAME = 'column name is too long (> 63 bytes)'
+
+/**
  * PostgreSQL 方言(提供 lowerFind / emitKnex 注入)
  */
 export let dialectPg = {
     maxParams: 65535, //pg 協定綁定參數個數為 int16
     checkColumn: (c) => {
-        if (Buffer.byteLength(c, 'utf8') > 63) {
-            return 'column name is too long (> 63 bytes)' //PG 識別字上限 63 bytes(以 UTF-8 計, 伺服器編碼須為 UTF8), 超過者被伺服器靜默截斷而可能指到他欄
+        if (isLongName(c)) {
+            return LONG_NAME
         }
         if (SYSCOLS.has(c)) {
             return `unsupported column name [${c}]` //系統欄: 未限定時可被解析, 條件可能對全表成立

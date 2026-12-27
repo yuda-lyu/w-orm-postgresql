@@ -1,11 +1,16 @@
 import assert from 'assert/strict'
+import { spawnSync } from 'child_process'
 import pgUtils from 'pg/lib/utils.js'
+import cloneRow from '../src/cloneRow.mjs'
+import { unfitOf } from '../src/cvWrite.mjs'
 import { fakeOf, build, runOp } from './tools/fakePg.mjs'
 
 
 //rulebook R26: insert、insertBulk、save之值為undefined之欄視為未給; save以存入後之內容判定是否相同; 給定之欄整個取代現值
 //rulebook R27: 一批之列以陣列之元素為單位([row, row]為兩列, [{}]為一列沒有主鍵之資料); 沒有資料時仍檢核選項; save同批同主鍵依輸入次序套用
-//rulebook R28: 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入; 為Blob(含File)者明確失敗; JSON、JSONB欄收到之陣列以JSON存入
+//rulebook R28: 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入; 為Blob(含File)者明確失敗; JSON、JSONB欄收到之陣列以JSON存入;
+//  數值、日期、布林欄之位元組值與BYTEA欄之陣列會存成他值, 明確失敗; 錯誤訊息指出列與欄(S77)
+//  欄名超過63位元組者會被伺服器截短而指到他欄, 明確失敗(S78); 寫入途中發出之事件所帶之列為獨立之複本(S79); 呼叫端之資料於呼叫當下複製, select之快取亦不與外部共用內容(S80)
 //  以假pg.Client驗送出之語句與回傳(不連線, 不需docker); 真PostgreSQL之儲存內容另見api-write-safety
 //  標red者於修改前為紅, 標control者修改前後皆同
 
@@ -19,7 +24,33 @@ let revoked = () => {
     return r.proxy
 }
 
-let OID = { 'text': 25, 'int8': 20, 'json': 114, 'jsonb': 3802, 'bytea': 17, 'int4[]': 1007, 'text[]': 1009, 'jsonb[]': 3807 }
+let OID = {
+    'text': 25,
+    'int8': 20,
+    'json': 114,
+    'jsonb': 3802,
+    'bytea': 17,
+    'varchar': 1043,
+    'uuid': 2950,
+    'unknown': 99999,
+    'bool': 16,
+    'int2': 21,
+    'int4': 23,
+    'oid': 26,
+    'float4': 700,
+    'float8': 701,
+    'numeric': 1700,
+    'money': 790,
+    'date': 1082,
+    'time': 1083,
+    'timetz': 1266,
+    'timestamp': 1114,
+    'timestamptz': 1184,
+    'interval': 1186,
+    'int4[]': 1007,
+    'text[]': 1009,
+    'jsonb[]': 3807,
+}
 
 //mk, 實例與假驅動; row為預讀所得之列(null為查無), oids為其欄型別, cols為資料表之欄型別(未給時欄同row, 型別同oids), ups為UPSERT所回傳之inserted(null為未回傳列), upd為UPDATE所回傳之modified(null為查無)
 let mk = ({ row = null, oids = {}, cols = null, ups = true, upd = true, opt = {} } = {}) => {
@@ -53,7 +84,7 @@ let errs = (evs) => evs.map((v) => [v.m, v.e instanceof Error ? v.e.message : v.
 
 let SEL = 'select * from "tdiag" as "$t" where "id" = $1'
 
-//TYPES, insert、insertBulk查各欄型別之語句(只於有陣列值時送出)
+//TYPES, insert、insertBulk查各欄型別之語句(只於有陣列或位元組值時送出)
 let TYPES = 'select * from "tdiag" limit 0'
 
 //wire, 驅動就綁定值實際送出之內容(真驅動之prepareValue)
@@ -437,7 +468,7 @@ describe('unit-rowinput: an ArrayBuffer or a SharedArrayBuffer in a field is sto
         let row = new Tagged(new Uint8Array([7]).buffer)
         await w.insert([row])
         assert.ok(row.b instanceof ArrayBuffer)
-        assert.deepEqual(sent(Fake)[0][1], ['a', Buffer.from([7]), NaN])
+        assert.deepEqual(sent(Fake).pop()[1], ['a', Buffer.from([7]), NaN])
     })
 
     it('control: views are left to the driver, which sends exactly the part that they show', async function() {
@@ -453,7 +484,7 @@ describe('unit-rowinput: an ArrayBuffer or a SharedArrayBuffer in a field is sto
         ]) {
             let { Fake, w } = mk()
             await w.insert({ id: 'a', b: v })
-            assert.deepEqual(wire(sent(Fake)[0][1][1]), want, nm)
+            assert.deepEqual(wire(sent(Fake).pop()[1][1]), want, nm)
         }
     })
 
@@ -468,7 +499,7 @@ describe('unit-rowinput: an ArrayBuffer or a SharedArrayBuffer in a field is sto
 
 describe('unit-rowinput: a Blob in a field is an error (R28)', function() {
 
-    let MSG = (k) => `invalid data: a Blob can not be stored at [data[${k}]]`
+    let MSG = (k, c = 'b') => `invalid data: a Blob can not be stored at [data[${k}].${c}]`
     let blobs = [
         ['Blob', () => new Blob(['BLOB-TEXT'])],
         ['an empty Blob', () => new Blob([])],
@@ -503,6 +534,18 @@ describe('unit-rowinput: a Blob in a field is an error (R28)', function() {
 
     }
 
+    it('red: the message names the first such field of the row; a control character in the name is replaced', async function() {
+        for (let [row, c] of [
+            [{ id: 'a', x: 1, c2: new Blob([]), c1: new Blob([]) }, 'c2'],
+            [{ 'id': 'a', 'a b"c': new Blob([]) }, 'a b"c'],
+            [{ 'id': 'a', '': new Blob([]) }, ''],
+            [{ 'id': 'a', 'a\r\nb': new Blob([]) }, 'a??b'],
+        ]) {
+            let { Fake, w } = mk()
+            expRej(await runOp(w, (w) => w.insert(row)), 'insert', MSG(0, c), Fake)
+        }
+    })
+
     it('control: a Blob that provides its own content (toJSON, toPostgres) is stored as that content', async function() {
         for (let [k, want] of [['toJSON', '{"k":1}'], ['toPostgres', 'text']]) {
             let v = new Blob(['x'])
@@ -523,6 +566,432 @@ describe('unit-rowinput: a Blob in a field is an error (R28)', function() {
     it('control: the primary key is checked before the fields', async function() {
         let { Fake, w } = mk()
         expRej(await runOp(w, (w) => w.insert({ b: new Blob([]) })), 'insert', NOPK(), Fake)
+    })
+
+})
+
+
+describe('unit-rowinput: bytes in a numeric, date or boolean column, and an array in a BYTEA column, are an error (R28)', function() {
+
+    let MSG = (what, k, c = 'b') => `invalid data: ${what} can not be stored at [data[${k}].${c}]`
+    let bytes = {
+        'Buffer': () => Buffer.from('1234'),
+        'an empty Buffer': () => Buffer.alloc(0),
+        'Uint8Array': () => new Uint8Array([0, 0, 0, 5]),
+        'DataView': () => new DataView(new ArrayBuffer(8)),
+        'ArrayBuffer': () => new ArrayBuffer(4),
+        'SharedArrayBuffer': () => new SharedArrayBuffer(4),
+    }
+    //bads, [欄型別, 值之名稱, 各種值]
+    let bads = [
+        ...['bool', 'int2', 'int4', 'int8', 'oid', 'float4', 'float8', 'numeric', 'money', 'date', 'time', 'timetz', 'timestamp', 'timestamptz', 'interval'].map((tp) => [tp, 'bytes', bytes]),
+        ['bytea', 'an array', { '[1, 2, 255]': () => [1, 2, 255], '[]': () => [], '["a"]': () => ['a'] }],
+    ]
+    let cols = (tp) => ({ id: 'text', x: 'text', b: tp })
+
+    for (let [tp, what, values] of bads) {
+
+        for (let op of ['insert', 'insertBulk']) {
+            it(`red: ${op}: ${what} in a column of type ${tp}: the whole call rejects, no write statement is sent`, async function() {
+                for (let [nm, make] of Object.entries(values)) {
+                    let { Fake, w } = mk({ cols: cols(tp) })
+                    let data = [{ id: 'a' }, { id: 'b', x: 'y', b: make() }]
+                    let r = await runOp(w, (w) => w[op](data))
+                    assert.equal(r.rej?.message, MSG(what, 1), nm)
+                    assert.deepEqual(errs(r.evs), [[op, MSG(what, 1)]], nm)
+                    assert.deepEqual(Fake.calls, ['new', 'connect', TYPES, 'end'], nm)
+                    assert.deepEqual(data[1].b, make(), nm)
+                }
+            })
+        }
+
+        for (let autoInsert of [true, false]) {
+            it(`red: save, autoInsert ${autoInsert}: ${what} in a column of type ${tp}: that row fails, the others are saved`, async function() {
+                for (let [nm, make] of Object.entries(values)) {
+                    let { Fake, w } = mk({ cols: cols(tp), row: { id: 'a', x: 'old', b: null }, ups: false })
+                    let r = await runOp(w, (w) => w.save([{ id: 'a', x: 'y', b: make() }, { id: 'a', x: 'z' }], { autoInsert }))
+                    assert.deepEqual(r.ok, [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: MSG(what, 0) }, { n: 1, nInserted: 0, nModified: 1, ok: 1 }], nm)
+                    assert.deepEqual(errs(r.evs), [['save', MSG(what, 0)]], nm)
+                    assert.deepEqual(sent(Fake).map(([t]) => t.slice(0, 6)), ['select', 'select', autoInsert ? 'insert' : 'update'], nm)
+                }
+            })
+        }
+
+    }
+
+    it('red: save: the row fails also when it does not exist', async function() {
+        for (let autoInsert of [true, false]) {
+            let { w } = mk({ cols: cols('int4') })
+            let r = await runOp(w, (w) => w.save({ id: 'a', b: Buffer.from('1234') }, { autoInsert }))
+            assert.deepEqual(r.ok, [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: MSG('bytes', 0) }])
+        }
+    })
+
+    it('red: save: the error event of such a row holds a copy of that row only', async function() {
+        let { w } = mk({ cols: cols('int4') })
+        let ds = []
+        w.on('error', (m, d) => ds.push(d))
+        let row = { id: 'b', b: Buffer.from('1234') }
+        await w.save([{ id: 'a', x: 'y' }, row])
+        assert.deepEqual(ds, [[row]])
+        assert.ok(ds[0][0] !== row)
+    })
+
+    for (let op of ['insert', 'insertBulk', 'save']) {
+        it(`red: ${op}: the message names the column, the first of the row when there are several`, async function() {
+            for (let [row, what, c] of [
+                [{ id: 'a', t: Buffer.from('x'), n: Buffer.from('1234'), b: [1] }, 'bytes', 'n'],
+                [{ id: 'a', t: ['x'], b: [1], n: Buffer.from('1234') }, 'an array', 'b'],
+                [{ 'id': 'a', 'a b"c': new Uint8Array(4) }, 'bytes', 'a b"c'],
+            ]) {
+                let { w } = mk({ cols: { 'id': 'text', 't': 'text', 'n': 'int4', 'b': 'bytea', 'a b"c': 'date' } })
+                let r = await runOp(w, (w) => w[op]([{ id: 'z' }, row]))
+                assert.deepEqual(errs(r.evs), [[op, MSG(what, 1, c)]])
+            }
+        })
+    }
+
+    it('red: the types of the columns are looked up only for the fields that hold bytes or an array', function() {
+        let n = 0
+        let names = Array.from({ length: 64 }, (_, i) => `c${i}`)
+        let fields = names.map((name) => ({
+            get name() {
+                n++
+                return name
+            },
+            dataTypeID: 23,
+        }))
+        let row = Object.fromEntries(names.map((k) => [k, 1]))
+        assert.equal(unfitOf(row, fields), null)
+        assert.equal(n, 0)
+        assert.deepEqual(unfitOf({ ...row, c1: Buffer.from('1234') }, fields), { what: 'bytes', col: 'c1' })
+        assert.equal(n, 2)
+        assert.equal(unfitOf({ ...row, zz: Buffer.from('1234') }, fields), null)
+    })
+
+    it('control: a value that brings its own toPostgres is sent as that returns it, whatever the column', async function() {
+        let { Fake, w } = mk({ cols: cols('int4') })
+        let r = await runOp(w, (w) => w.insert({ id: 'a', b: { toPostgres: () => Buffer.from('1234') } }))
+        assert.deepEqual([r.has, r.evs], [false, []])
+        assert.deepEqual(wire(sent(Fake).pop()[1][1]), Buffer.from('1234'))
+    })
+
+    for (let op of ['insert', 'insertBulk']) {
+        it(`control: ${op}: the row is sent as before when the driver reports no columns`, async function() {
+            let Fake = fakeOf({ query: (t) => (t === TYPES ? { rows: [], rowCount: 0 } : (t.startsWith('insert') ? { rows: [], rowCount: 1 } : undefined)) })
+            let r = await runOp(build(Fake), (w) => w[op]({ id: 'a', b: Buffer.from('1234') }))
+            assert.deepEqual([r.ok, r.evs], [{ n: 1, nInserted: 1, ok: 1 }, []])
+        })
+    }
+
+    for (let op of ['insert', 'insertBulk', 'save']) {
+        it(`control: ${op}: bytes in a column of another type, and an array in a column that is not BYTEA, are sent as before`, async function() {
+            for (let tp of ['bytea', 'text', 'varchar', 'uuid', 'json', 'jsonb', 'unknown']) {
+                let { Fake, w } = mk({ cols: cols(tp) })
+                let r = await runOp(w, (w) => w[op]([{ id: 'a', b: Buffer.from('1234'), x: [1] }]))
+                assert.deepEqual([r.has, r.evs], [false, []], tp)
+                assert.deepEqual(sent(Fake).pop()[1], ['a', Buffer.from('1234'), [1]], tp)
+            }
+        })
+    }
+
+    it('control: a value in a numeric column that is not bytes, and a field that is undefined, are sent as before', async function() {
+        let { Fake, w } = mk({ cols: cols('int4') })
+        await w.insert([{ id: 'a', b: 5, x: Buffer.from('x') }, { id: 'b', b: null }, { id: 'c', b: undefined }])
+        assert.deepEqual(sent(Fake).pop()[1], ['a', 5, Buffer.from('x'), 'b', 'c'])
+    })
+
+})
+
+
+describe('unit-rowinput: a field name longer than 63 bytes is an error (R28)', function() {
+
+    let MSG = (k) => `invalid data key: column name is too long (> 63 bytes) at [data[${k}].<invalid key>]`
+    //names, [欄名, 位元組數]; 伺服器以UTF-8之位元組數計, 超過63者只取前段而可能指到他欄
+    let names = [
+        ['n'.repeat(63), 63],
+        ['n'.repeat(64), 64],
+        ['中'.repeat(21), 63],
+        ['中'.repeat(21) + 'x', 64],
+        ['x' + '中'.repeat(21), 64],
+        ['é'.repeat(31) + 'x', 63],
+        ['é'.repeat(32), 64],
+        ['😀'.repeat(15) + 'xyz', 63],
+        ['😀'.repeat(16), 64],
+        ['a b"'.repeat(16), 64],
+        ['n'.repeat(5000), 5000],
+    ]
+
+    for (let [name, len] of names) {
+        let nm = `${JSON.stringify(name.slice(0, 2))}..., ${len} bytes`
+        let bad = len > 63
+
+        for (let op of ['insert', 'insertBulk']) {
+            it(`${bad ? 'red' : 'control'}: ${op}: ${nm}`, async function() {
+                assert.equal(Buffer.byteLength(name, 'utf8'), len)
+                let { Fake, w } = mk()
+                let r = await runOp(w, (w) => w[op]([{ id: 'a' }, { id: 'b', x: 1, [name]: 'v' }]))
+                if (bad) {
+                    expRej(r, op, MSG(1), Fake)
+                    return
+                }
+                assert.deepEqual([r.has, r.evs], [false, []])
+                assert.deepEqual(sent(Fake).pop()[1], ['a', 'b', 1, 'v'])
+            })
+        }
+
+        it(`${bad ? 'red' : 'control'}: save: ${nm}`, async function() {
+            let { Fake, w } = mk({ row: { id: 'a', x: 1 }, ups: false })
+            let r = await runOp(w, (w) => w.save([{ id: 'b', [name]: 'v' }, { id: 'a', x: 2 }]))
+            let ok = { n: 1, nInserted: 0, nModified: 1, ok: 1 }
+            if (bad) {
+                assert.deepEqual(r.ok, [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: MSG(0) }, ok])
+                assert.deepEqual(errs(r.evs), [['save', MSG(0)]])
+                assert.equal(sent(Fake).length, 2)
+                return
+            }
+            assert.deepEqual([r.ok, r.evs.filter((v) => v.e), sent(Fake).length], [[ok, ok], [], 4])
+        })
+
+    }
+
+    it('control: save, autoInsert false: such a name rejects the whole call without connecting, like every name that is not an identifier', async function() {
+        let { Fake, w } = mk()
+        let r = await runOp(w, (w) => w.save([{ id: 'a' }, { id: 'b', ['n'.repeat(64)]: 1 }], { autoInsert: false }))
+        expRej(r, 'save', 'invalid data[1]: column name is too long (> 63 bytes)', Fake)
+    })
+
+    it('control: such a name whose value is undefined is not given', async function() {
+        let { Fake, w } = mk()
+        let r = await runOp(w, (w) => w.insert({ id: 'a', ['n'.repeat(64)]: undefined }))
+        assert.equal(r.has, false)
+        assert.deepEqual(sent(Fake).pop()[1], ['a'])
+    })
+
+    it('red: a row whose other field is a Blob: the name is checked first', async function() {
+        let { Fake, w } = mk()
+        expRej(await runOp(w, (w) => w.insert({ id: 'a', b: new Blob([]), ['n'.repeat(64)]: 1 })), 'insert', MSG(0), Fake)
+    })
+
+})
+
+
+describe('unit-rowinput: the rows given to the events during a write are copies (R28)', function() {
+
+    let kinds = {
+        'Buffer': () => Buffer.from('12345678'),
+        'Uint8Array': () => new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+        'BigInt64Array': () => new BigInt64Array([5n]),
+        'DataView': () => new DataView(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer),
+        'ArrayBuffer': () => new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer,
+        'SharedArrayBuffer': () => {
+            let v = new SharedArrayBuffer(8)
+            new Uint8Array(v).set([1, 2, 3, 4, 5, 6, 7, 8])
+            return v
+        },
+    }
+    let viewOf = (v) => (ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : Buffer.from(v))
+    let zero = (v) => viewOf(v).fill(0)
+    let hex = (v) => viewOf(v).toString('hex')
+
+    for (let [nm, make] of Object.entries(kinds)) {
+        for (let how of ['bytes in a numeric column', 'a field name that is too long']) {
+            it(`${nm === 'BigInt64Array' || !how.startsWith('bytes') ? 'red' : 'control'}: save: a listener that overwrites the ${nm} of a failed row (${how}) does not change the row that is written after it`, async function() {
+                let v = make()
+                let { Fake, w } = mk({ cols: { id: 'text', n: 'int4', b: 'bytea' } })
+                let ds = []
+                w.on('error', (m, d) => {
+                    ds.push(d[0])
+                    zero(Object.values(d[0])[1])
+                })
+                let r = await w.save([{ id: 'a', [how.startsWith('bytes') ? 'n' : 'n'.repeat(64)]: v }, { id: 'b', b: v }])
+                assert.deepEqual(r.map((v) => v.ok), [0, 1])
+                assert.equal(ds.length, 1)
+                assert.deepEqual([hex(wire(sent(Fake).pop()[1][1])), hex(v)], [hex(make()), hex(make())])
+            })
+        }
+    }
+
+    //spy, 記下各事件之[事件, 操作別, 該列之位元組, 訊息]後將該列之位元組清零
+    let spy = (w) => {
+        let evs = []
+        for (let ev of ['change', 'error']) {
+            w.on(ev, (mode, data, res) => {
+                if (data.length === 1) {
+                    evs.push([ev, mode, data[0].id, hex(data[0].b), res])
+                    zero(data[0].b)
+                }
+            })
+        }
+        return evs
+    }
+
+    for (let [nm, make] of Object.entries(kinds)) {
+        let red = nm === 'BigInt64Array' ? 'red' : 'control'
+
+        it(`${red}: save: a listener that overwrites the ${nm} of a new row, or of a row that PostgreSQL refused, does not change the rows after it`, async function() {
+            let v = make()
+            let want = hex(v)
+            let n = 0
+            let Fake = fakeOf({
+                query: (t) => {
+                    if (t.startsWith('select')) {
+                        return { rows: [], fields: [{ name: 'id', dataTypeID: 25 }, { name: 'b', dataTypeID: 17 }], rowCount: 0 }
+                    }
+                    return ++n === 2 ? { throws: new Error('refused') } : { rows: [{ inserted: true }], rowCount: 1 }
+                },
+            })
+            let w = build(Fake)
+            let evs = spy(w)
+            let r = await w.save([{ id: 'a', b: v }, { id: 'b', b: v }, { id: 'c', b: v }])
+            assert.deepEqual(r.map((v) => v.ok), [1, 0, 1])
+            let ins = { n: 1, nInserted: 1, nModified: 0, ok: 1 }
+            assert.deepEqual(evs, [['change', 'insert', 'a', want, ins], ['error', 'save', 'b', want, 'refused'], ['change', 'insert', 'c', want, ins]])
+            assert.deepEqual(sent(Fake).filter(([t]) => t.startsWith('insert')).map(([, vs]) => hex(wire(vs[1]))), [want, want, want])
+            assert.equal(hex(v), want)
+        })
+
+        it(`${red}: del: a listener that overwrites the ${nm} of a failed row changes neither the rows after it nor what was given`, async function() {
+            let v = make()
+            let want = hex(v)
+            let Fake = fakeOf({ query: (t) => (t.startsWith('delete') ? { throws: new Error('refused') } : undefined) })
+            let w = build(Fake)
+            let evs = spy(w)
+            let r = await w.del([{ b: v }, { id: 'b', b: v }, { id: 'c', b: v }])
+            assert.deepEqual(r.map((v) => v.ok), [0, 0, 0])
+            assert.deepEqual(evs, [['error', 'del', undefined, want, NOPK()], ['error', 'del', 'b', want, 'refused'], ['error', 'del', 'c', want, 'refused']])
+            assert.equal(hex(v), want)
+        })
+
+    }
+
+    it('red: cloneRow: a Buffer is copied also under the condition of the bundled dist, where cloneDeep of lodash shares its memory', function() {
+        //打包後之lodash得見exports與module, 其cloneDeep即改以buffer.slice()複製Buffer; 於子行程造出相同條件, 並以cloneDeep之結果證明條件成立
+        let code = `
+            globalThis.exports = {}
+            globalThis.module = { exports: globalThis.exports }
+            let { default: cloneDeep } = await import('lodash-es/cloneDeep.js')
+            let { default: cloneRow } = await import(process.argv[1])
+            let b = Buffer.from('ab')
+            let [x, y] = [cloneDeep({ b }).b, cloneRow({ b }).b]
+            b.fill(0)
+            console.log(JSON.stringify([x.toString('hex'), y.toString('hex')]))`
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code, new URL('../src/cloneRow.mjs', import.meta.url).href], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+        assert.deepEqual([r.stdout.trim(), r.stderr], ['["0000","6162"]', ''])
+    })
+
+    for (let [nm, make] of Object.entries(kinds)) {
+        for (let fn of ['insert', 'insertBulk', 'save']) {
+            it(`${['BigInt64Array', 'SharedArrayBuffer'].includes(nm) ? 'red' : 'control'}: ${fn}: the caller overwrites a ${nm} right after the call, the row that is sent still holds the bytes of the call`, async function() {
+                let v = make()
+                let want = hex(v)
+                let { Fake, w } = mk({ cols: { id: 'text', b: 'bytea' } })
+                let pm = w[fn]([{ id: 'a', b: v }])
+                zero(v)
+                await pm
+                assert.deepEqual(Fake.raw.flatMap((q) => q.values || []).filter((x) => ArrayBuffer.isView(x)).map(hex), [want])
+            })
+        }
+    }
+
+    it('red: under the condition of the bundled dist, the bytes given to insert, insertBulk and save, and the rows kept for select, are not shared with the caller', function() {
+        //條件之造法同上一案; 假驅動記下送出之值
+        let code = `
+            globalThis.exports = {}
+            globalThis.module = { exports: globalThis.exports }
+            let { default: cloneDeep } = await import('lodash-es/cloneDeep.js')
+            let { fakeOf, build } = await import(process.argv[1])
+            let hex = (v) => Buffer.from(v).toString('hex')
+            let x = Buffer.from('ab')
+            let y = cloneDeep({ x }).x
+            x.fill(0)
+            let r = [hex(y)]
+            let Fake = fakeOf({
+                query: (t) => {
+                    if (t.startsWith('insert')) {
+                        return { rows: [{ inserted: true }], rowCount: 1 }
+                    }
+                    return t.startsWith('select') ? { rows: t.includes('limit 0') || Fake.empty ? [] : [{ id: 'a', b: Buffer.from('ab') }], fields: [], rowCount: 0 } : undefined
+                },
+            })
+            Fake.empty = true
+            let w = build(Fake, { useCache: true })
+            for (let fn of ['insert', 'insertBulk', 'save']) {
+                let b = Buffer.from('ab')
+                let pm = w[fn]([{ id: 'a', b }])
+                b.fill(0)
+                await pm
+            }
+            r.push(...Fake.raw.flatMap((q) => q.values || []).filter((v) => Buffer.isBuffer(v)).map(hex))
+            Fake.empty = false
+            for (let i = 0; i < 3; i++) {
+                let [row] = await w.select()
+                r.push(hex(row.b))
+                row.b.fill(0)
+            }
+            r.push(Fake.calls.filter((t) => t.startsWith('select') && !t.includes('limit 0')).length)
+            console.log(JSON.stringify(r))`
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code, new URL('./tools/fakePg.mjs', import.meta.url).href], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+        assert.deepEqual([r.stdout.trim(), r.stderr], [JSON.stringify(['0000', '6162', '6162', '6162', '6162', '6162', '6162', 2]), '']) //2: save之預讀1次, 三次select只查詢1次
+    })
+
+    it('red: cloneRow: the bytes of a row are copied, whatever holds them, and only the part that is shown', function() {
+        let mem = new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9]).buffer
+        let vs = [...Object.values(kinds).map((f) => f()), Buffer.from(mem, 8, 8), new Float64Array(mem, 8, 1), new DataView(mem, 8, 8), new ArrayBuffer(0), new SharedArrayBuffer(0)]
+        for (let v of vs) {
+            let want = hex(v)
+            for (let get of [(r) => r.v, (r) => r.o[0]]) {
+                let c = get(cloneRow({ id: 'a', v, o: [v] }))
+                assert.deepEqual([c, hex(c), Object.getPrototypeOf(c)], [v, want, Object.getPrototypeOf(v)])
+                zero(c)
+                assert.equal(hex(v), want)
+            }
+        }
+        class Tagged {
+            constructor() {
+                this.id = 'a'
+                this.b = Buffer.from('ab')
+            }
+
+            get [Symbol.toStringTag]() {
+                return 'Tagged'
+            }
+        }
+        let t = new Tagged()
+        let r = cloneRow(t)
+        assert.notEqual(r, t)
+        assert.deepEqual({ ...r }, { id: 'a', b: Buffer.from('ab') })
+        assert.equal(Object.getPrototypeOf(r), Tagged.prototype)
+        assert.notEqual(r.b, t.b)
+        assert.deepEqual([1, 'x', null].map(cloneRow), [1, 'x', null])
+    })
+
+    it('red: cloneRow: a column whose name is a setter on the prototype is kept and the setter is not called; the prototype, symbol keys and built-in kinds stay', function() {
+        let n = 0
+        class Acc {
+
+            get id() {
+                return 'inherited'
+            }
+
+            set id(x) {
+                n++
+            }
+
+        }
+        let sym = Symbol('s')
+        let v = Object.defineProperty(new Acc(), 'id', { value: 'own', enumerable: true, writable: true, configurable: true })
+        Object.assign(v, { o: { b: Buffer.from('ab') }, [sym]: 1 })
+        v.self = v.o
+        let r = cloneRow(v)
+        zero(v.o.b)
+        assert.equal(n, 0)
+        assert.deepEqual({ ...r }, { id: 'own', o: { b: Buffer.from('ab') }, self: { b: Buffer.from('ab') }, [sym]: 1 })
+        assert.equal(r.self, r.o)
+        assert.equal(Object.getPrototypeOf(r), Acc.prototype)
+        let d = Object.assign(new Date(5), { id: 'a' })
+        assert.deepEqual([cloneRow(d).getTime(), cloneRow(d).id, cloneRow(d) === d], [5, 'a', false])
+        assert.deepEqual([...cloneRow(new Map([[1, 2]]))], [[1, 2]])
     })
 
 })
@@ -563,9 +1032,17 @@ describe('unit-rowinput: an array in a JSON column is stored as JSON (R28)', fun
             assert.deepEqual(Fake.calls.map((t) => t.slice(0, 30)), ['new', 'connect', TYPES, 'BEGIN', 'insert into "tdiag" ("id", "j"', 'COMMIT', 'end'])
         })
 
-        it(`control: ${op}: nothing is asked for when no field holds an array`, async function() {
+        it(`red: ${op}: the types of the columns are asked for once also when a field holds bytes`, async function() {
+            for (let v of [Buffer.from('x'), new Uint8Array(2), new DataView(new ArrayBuffer(2)), new ArrayBuffer(2), new SharedArrayBuffer(2)]) {
+                let { Fake, w } = mk({ cols })
+                await w[op]([{ id: 'a' }, { id: 'b', s: v }, { id: 'c', s: v }])
+                assert.deepEqual(Fake.calls.map((t) => t.slice(0, 30)), ['new', 'connect', TYPES, 'BEGIN', 'insert into "tdiag" ("id", "s"', 'COMMIT', 'end'])
+            }
+        })
+
+        it(`control: ${op}: nothing is asked for when no field holds an array or bytes`, async function() {
             let { Fake, w } = mk({ cols })
-            await w[op]([{ id: 'a', j: { a: [1] }, s: Buffer.from('x') }, { id: 'b', k: undefined, t: null, n: new Uint8Array(2), s: new Date(0) }])
+            await w[op]([{ id: 'a', j: { a: [1], b: Buffer.from('x') }, s: 'x' }, { id: 'b', k: undefined, t: null, n: 1, s: new Date(0) }])
             assert.deepEqual(Fake.calls.map((t) => t.slice(0, 30)), ['new', 'connect', 'BEGIN', 'insert into "tdiag" ("id", "j"', 'COMMIT', 'end'])
         })
 

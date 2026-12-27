@@ -627,6 +627,8 @@ describe('dialectPg: column checks and boolean literals', function() {
         assert.strictEqual(dialectPg.checkColumn('中'.repeat(21)), '')
         assert.match(dialectPg.checkColumn('x'.repeat(64)), /column name is too long \(> 63 bytes\)/)
         assert.match(dialectPg.checkColumn('中'.repeat(22)), /too long/)
+        //isLongName為此上限之單一擁有者, 寫入之資料鍵與createTable之表名亦用之
+        assert.deepStrictEqual(['x'.repeat(63), 'x'.repeat(64), '中'.repeat(21), '中'.repeat(21) + 'x', '', 'ctid'].map(buildSqlModule.isLongName), [false, true, false, true, false, false])
         ;['ctid', 'tableoid', 'xmin', 'xmax', 'cmin', 'cmax'].forEach((c) => assert.match(dialectPg.checkColumn(c), /unsupported column name/))
         ;['oid', 'Ctid', 'concat', 'time', 'Infinity'].forEach((c) => assert.strictEqual(dialectPg.checkColumn(c), ''))
         assert.strictEqual(dialectPg.maxParams, 65535)

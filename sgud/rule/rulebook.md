@@ -118,7 +118,7 @@
 
 - 規則:select、selectByPk、delAll、del、insert/insertBulk(`insertBatches`,**含其 `BEGIN/COMMIT/ROLLBACK`,第 162 項起**)、save(預讀、UPSERT、UPDATE)、`createTable` 之 DDL,即**所有** `pgRun(client, …)` 之查詢引數一律經 `pgq(text, values)`:設定物件為 **null 原型**(pg 以一般物件讀 `name/rowMode/types/binary/…`,會繼承被汙染之 `Object.prototype`;實測 `Object.prototype.rowMode='array'` 令 select 回陣列列)且 `queryMode:'extended'`(無綁定參數時 pg 預設走 simple protocol,可堆疊多語句;extended 協定由伺服器拒絕多語句,`cannot insert multiple commands into a prepared statement`).交易控制語句 `BEGIN/COMMIT/ROLLBACK` 原為常數字串、刻意不經 `pgq`,**第 162 項改為 `pgq('BEGIN', [])` 等**(原因:字串形式由 pg 內部包成一般物件 `{ text }`,繼承被汙染之 `Object.prototype.name`,實測〔真後端,HEAD 版 src〕`Object.prototype.name='stmt'` 時 BEGIN 被當具名語句,COMMIT 被驅動以 `Prepared statements must be unique - 'stmt' was used for a different statement` 拒絕,insert/insertBulk reject 且無資料寫入;名稱 > 63 字元時另有三行警告經 `console.error` 印到 stderr 並帶出該名稱);`createTable` 之 DDL 自 run03 起亦經 `pgq`(R9;原為無綁定參數之 simple protocol,實測可堆疊建出第二張表).
 - 動機(沿革):舊 SQL 產生器對純量值讀 `value[0]`、`value[NaN]`、`value.substring`,純量之原型鏈被塞入**函數**(需程式碼執行權)時可產出無綁定參數且帶第二語句之 SQL;`pgq` 令第二語句不可執行.現改 knex 只建 SQL 並經 `verifySql` 驗證(R12),本條之 `pgq` 仍為縱深防禦(表名等建構設定被置入片段之情形亦不致堆疊執行),不退場.
-- 盤點:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs` → 17 處,其中 1 處為接縫定義 `async function pgRun(client, q)`,其餘 **16 處皆 `pgq(`**(`insertBatches` 8:欄位型別查詢(R28,只在有陣列值時)、BEGIN、首批 INSERT、重做之 ROLLBACK、第二個 BEGIN、重做之逐筆 INSERT、COMMIT、`catch` 之 ROLLBACK;`createTable` 1、select 1、selectByPk 1、save 之預讀/UPSERT/UPDATE 3、del 1、delAll 1).判準:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs | rg -v "pgq\(|async function pgRun"` 之結果須為空;`client.query(` 程式碼僅 1 處(`pgRun`,R18 單一接縫).
+- 盤點:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs` → 17 處,其中 1 處為接縫定義 `async function pgRun(client, q)`,其餘 **16 處皆 `pgq(`**(`insertBatches` 8:欄位型別查詢(R28,只在有陣列值或位元組值時)、BEGIN、首批 INSERT、重做之 ROLLBACK、第二個 BEGIN、重做之逐筆 INSERT、COMMIT、`catch` 之 ROLLBACK;`createTable` 1、select 1、selectByPk 1、save 之預讀/UPSERT/UPDATE 3、del 1、delAll 1).判準:`rg -n "pgRun\(client," src/WOrmPostgresql.mjs | rg -v "pgq\(|async function pgRun"` 之結果須為空;`client.query(` 程式碼僅 1 處(`pgRun`,R18 單一接縫).
 - 測試:`api-write-safety`〈statements use a null-prototype extended-protocol query config〉(堆疊語句被拒、`rowMode`/`name` 汙染無影響;第 162 項新增 4 案:`name` 短、`name` > 63 字元〔斷言無 stderr 警告〕、`rowMode`、`queryMode` 汙染下 insert/insertBulk 之 BEGIN/COMMIT/ROLLBACK 成功與失敗路徑皆不受影響,失敗路徑斷言整批回滾;後兩案為對照組,HEAD 亦綠)與〈more input shapes found by review round 3〉(stub `pg.Client.prototype.query`,斷言 9 個站點〔含 `createTable`〕之設定物件皆 null 原型且 `queryMode==='extended'`,**無任何字串形式之語句**〔BEGIN/COMMIT 亦為設定物件,各 2 筆〕;變異「某站點退回 `client.query(text, values)`」會紅);`unit-clienterr` C4(假驅動:`pgRun(client,` 呼叫之第二引數恆 `pgq(`、成功與失敗路徑送給驅動之 BEGIN/COMMIT/ROLLBACK 皆 null 原型且 `queryMode==='extended'`).變異 MT1–MT4(BEGIN/COMMIT/ROLLBACK 各自退回字串、BEGIN 改一般物件)皆被殺死.
 
 ## R6 SQL 產生站點全集(第 58 項後;盤點:`rg -n "buildSelect\(|buildDelete\(|lowerFindEq\(" src/WOrmPostgresql.mjs`;`rg -n "mongo" src package.json toolg` 須為空)
@@ -126,7 +126,7 @@
 | 站點(函數) | 型式 | 輸入來源 | 處置 |
 |---|---|---|---|
 | insertBatches(insert、insertBulk) | 手寫參數化 INSERT(`genInsert`) | 呼叫端資料值與資料鍵 | R7(W1) |
-| insertBatches 之欄位型別查詢 | 固定句 `select * from <表> limit 0`,表名經 `quoteTable`,無參數 | `opt.cl` | R28(只在某列之第一層欄位值為陣列時送出,於 BEGIN 之前) |
+| insertBatches 之欄位型別查詢 | 固定句 `select * from <表> limit 0`,表名經 `quoteTable`,無參數 | `opt.cl` | R28(只在某列之第一層欄位值為陣列或位元組值時送出,於 BEGIN 之前) |
 | select | `buildSelect(cl, ir, order)` | 呼叫端 find、order | `cvFind`、`cvOrder`(R1),建句早於 `new PgClient`(R12) |
 | selectByPk | `buildSelect(cl, lowerFindEq(pk, v))` | 主鍵值 | `checkPk`(R5) |
 | save 預讀 | `buildSelect(cl, lowerFindEq(pk, v))` | 主鍵值 | `checkPk`(R5) |
@@ -259,7 +259,7 @@
   - `rg -n -i "isCleanStr|isWellFormed|toWellFormed|reLone" src` (空)
   - `rg -n "chkName\(" src` (定義 1 + url、db、cl 共 4)
   - `rg -n "rowErrOf\(|checkData\(|pkSnapshot\(|needConn" src/WOrmPostgresql.mjs` (站點全集見上表)
-  - `rg -n "emitError\('save', \[|emitChange\('insert', \[" src/WOrmPostgresql.mjs` (皆為 `[cloneDeep(v)]`,5 處)
+  - `rg -n "emitError\('save', \[|emitChange\('insert', \[" src/WOrmPostgresql.mjs` (皆為 `[cloneRow(v)]`,5 處;R28 S79)
 - 測試與指令:
   - `npx mocha test/unit-wellformed.test.mjs --timeout 180000`(不需 docker:案例表 opt 組 48 案、`src` 單一擁有者掃描、死埠下公開 API 之批次索引/事件/免連線/快照、`cvTable` 完整雙引號名稱).
   - `npx mocha test/api-wellformed.test.mjs --timeout 180000`(需 docker,容器 `worm-test-pg66-wellformed`、埠序號 6;逐案套用 wsemi `_cvOrmStrCases`〔API 層 1257 案,PG 為固定欄位後端:`doc` 能力 200 案、`gfs` 150 案略過,第 1 輪執行 907 案;`autoGenPk:false` 輪 id/single/val/order 1038 案,略過 doc 200、gfs 60,執行 778 案;合計略過 610〕+ 本套件特有案:名稱類誤中他表、各類無效主鍵、檢核先於連線、值(良構形態往返、JSONB 巢狀拒收)、save 整批/逐筆分界與批次索引、檢查之值即使用之值〔繼承 getter 副作用、事件共用參照、Date 主鍵〕、全批失敗免連線、雙引號表名 createTable).
@@ -377,7 +377,7 @@
   - `rg -n "chkReadable\(" src` (`WOrmPostgresql.mjs` 9 處程式碼、`cvFind.mjs` 2 處;`unit-readable-probe` 〈site inventory〉鎖定);`rg -n "^import chkReadable" src` (各 1)
   - `rg -n "probeReadable|assertReadable" src` (空)
   - `rg -n "return rejectIn\(" src/WOrmPostgresql.mjs` (11:insert 3〔option、data、複製〕、insertBulk 2、save 3、del 2、selectByPk 1)
-  - `rg -n "cloneDeep\(data\)|data = cloneInput\(" src/WOrmPostgresql.mjs` (`return cloneDeep(data)` 1〔cloneInput 本體〕、快取 `_cache[key] = cloneDeep(data)` 1、`data = cloneInput(data)` 4;`data = cloneDeep(` 0)
+  - `rg -n "cloneData\(|data = cloneInput\(|cloneDeep\(" src/WOrmPostgresql.mjs` (`return cloneData(data)` 1〔cloneInput 本體〕、快取之存與取 2、`data = cloneInput(data)` 4;`cloneDeep(` 於程式碼只有 `emitChange` 之 `cloneDeep(res)` 1,註解不計)
 - **測試與指令**:
   - `npx mocha --no-parallel test/unit-pk-given.test.mjs test/unit-readable-probe.test.mjs test/unit-diaglog.test.mjs --timeout 180000`(不需 docker,假驅動 `test/tools/fakePg.mjs` + `test/tools/readableInputs.mjs`;`Fake.calls` 為空陣列即未連線、資料庫不變).`unit-pk-given`:主鍵未帶/給了而無效/型別化主鍵/無效主鍵之 selectByPk/資料內不可讀 id(S31、S35、S36;對 HEAD 之 src 亦綠:本套件於規則一原已合規,為釘住用);`unit-readable-probe`:S32–S37;`unit-readable-align`(第 557 項對齊輪):A1~A6 逐代號之釘住(S38–S42),含對照組(`npx mocha --no-parallel test/unit-readable-align.test.mjs --timeout 180000`).
   - `npx mocha --no-parallel test/api-write-safety.test.mjs --timeout 180000 -g R19`(需 docker,容器 `worm-test-postgresql-write`):真資料表之不變、INTEGER 主鍵原樣寫入.
@@ -533,16 +533,24 @@
 - 盤點:`rg -n "hasRows\(" src/WOrmPostgresql.mjs`(呼叫 4 處,四個寫入入口各 1);`rg -n "!iseobj\(data\) && !isearr\(data\)" src/WOrmPostgresql.mjs`(空).
 - 測試:`unit-rowinput`、`unit-readable-probe`、`api-write-safety`(同 R26 之區塊,與〈own non-enumerable pk and prototype-only pk〉).
 
-## R28 位元組、Blob、JSON 欄之陣列(2026-12-26;S72–S74)
+## R28 位元組、Blob、JSON 欄之陣列(2026-12-26;S72–S74;2026-12-27 增 S75–S80)
 
 - 理由:驅動只認 `Buffer`、型別陣列與 `DataView` 為位元組,其餘物件以 `JSON.stringify` 送出,陣列一律以 PostgreSQL 陣列之文字送出;故 `ArrayBuffer`、`SharedArrayBuffer`、`Blob` 靜默存成 `{}`,JSON 欄之 `[]` 靜默存成 `{}`,其餘陣列被資料庫拒收.
 - S72 列之**第一層**欄位值為 `ArrayBuffer`、`SharedArrayBuffer` 者,寫入前換為同一段記憶體之 `Buffer`(`bytesToBuffer`,於 `checkData` 與 `save` 之檢核迴圈,檢核通過後、連線之前);`save` 之比對與事件之 `data` 皆用換算後者.型別陣列與 `DataView` 由驅動以其所指之範圍送出,本套件不轉換.不改寫輸入之列(無法複製者即為呼叫端之物件),有異動者另建新物件.
-- S73 第一層欄位值為 `Blob`(含 `File`)者明確失敗(`hasBlob`,`rowErrOf` 之最後一項,故主鍵、欄名與字串之檢核先於它):`invalid data: a Blob can not be stored at [data[<k>]]`;`insert`、`insertBulk` 整批 reject 而不連線,`save` 該筆 `ok:0`.自帶 `toPostgres` 或 `toJSON` 者以其回傳值存入,不在此列.
-- S74 JSON、JSONB 欄(含以其為基底之 domain)收到之陣列以 JSON 存入(`jsonArrays`,以 `toPostgres` 包裝,序列化之失敗與物件值同由接縫回報);其餘型別(`integer[]`、`text[]`、`jsonb[]` 等)照驅動原行為.欄型別之來源:`save` 取自預讀結果之 `fields`,不另送語句;`insert`、`insertBulk` 於 `insertBatches` 之 `BEGIN` 之前送 `select * from "表" limit 0`,**只在有陣列值時**.該句失敗者整批 reject.資料表所無之欄不在 `fields` 內,不轉換,由寫入語句回報.事件之 `data` 為原陣列.
+- S73 第一層欄位值為 `Blob`(含 `File`)者明確失敗(`blobColOf`,`rowErrOf` 之最後一項,故主鍵、欄名與字串之檢核先於它):`invalid data: a Blob can not be stored at [data[<k>].<欄>]`;`insert`、`insertBulk` 整批 reject 而不連線,`save` 該筆 `ok:0`.自帶 `toPostgres` 或 `toJSON` 者以其回傳值存入,不在此列.
+- S74 JSON、JSONB 欄(含以其為基底之 domain)收到之陣列以 JSON 存入(`jsonArrays`,以 `toPostgres` 包裝,序列化之失敗與物件值同由接縫回報);其餘型別(`integer[]`、`text[]`、`jsonb[]` 等)照驅動原行為.欄型別之來源:`save` 取自預讀結果之 `fields`,不另送語句;`insert`、`insertBulk` 於 `insertBatches` 之 `BEGIN` 之前送 `select * from "表" limit 0`,**只在有陣列值或位元組值時**(`needTypes`;S74–S76 共用同一句).該句失敗者整批 reject.資料表所無之欄不在 `fields` 內,不轉換亦不檢核,由寫入語句回報.事件之 `data` 為原陣列.
+- S75 數值、日期、時間、布林欄(含以其為基底之 domain;型別全集為 `cvWrite.mjs` 之 `oidsNoBytes`)收到位元組值(`Buffer`、型別陣列、`DataView`、`ArrayBuffer`、`SharedArrayBuffer`)者明確失敗(`unfitOf`):`invalid data: bytes can not be stored at [data[<k>].<欄>]`;`insert`、`insertBulk` 於 `BEGIN` 之前整批 reject,`save` 該筆 `ok:0`,同批他筆照常.驅動以二進位格式送出位元組值,伺服器依該型別之內部格式解讀,長度恰合者靜默存成他值(`Buffer.from('1234')` 於 `INTEGER` 為 825373492).原已由伺服器以長度不合拒絕者一併改為本訊息,免同一輸入依長度而得不同結果.
+- S76 `BYTEA` 欄(含以其為基底之 domain)收到陣列者明確失敗:`invalid data: an array can not be stored at [data[<k>].<欄>]`,處置同 S75.驅動以 PostgreSQL 陣列之文字送出,原靜默存成該文字之位元組.字串依 PostgreSQL 之 `bytea` 輸入語法(`\x…` 為十六進位,其餘為文字),`null` 為 `NULL`,皆不變.
+- S77 S73、S75、S76 之訊息指出該筆之索引與欄名(該筆第一個不可存入者;與 `w-orm-reladb`、`w-orm-mdb` 同一格式),不回顯值;欄名為呼叫端之資料鍵,其控制字元換為 `?`(`getUnfitMsg`)。只有值為位元組值或陣列之鍵才查欄型別(`unfitOf`):逐欄查找於寬表為欄數之平方。
+- S78 寫入之欄名(第一層自有可列舉而值非 `undefined` 之鍵)逾 63 位元組(UTF-8)者明確失敗:`invalid data key: column name is too long (> 63 bytes) at [data[<k>].<invalid key>]`(不回顯鍵名);`insert`、`insertBulk` 整批 reject 而不連線,`save` 該筆 `ok:0`。伺服器將過長之識別字截為前 63 位元組而只發 NOTICE,恰有該名之欄者即被寫入,S75 之型別檢核亦因欄名對不上而失效。於 `rowErrOf` 判定(良構之後、S73 之前)。上限之單一擁有者為 `buildSql.mjs` 之 `isLongName`,`dialectPg.checkColumn`(`find`、`order`、`save` 之 `autoInsert:false`)與 `createTable` 之表名同用;`autoInsert:false` 者照既有規則(W2)整批 reject。
+- S79 寫入途中發出之逐筆事件(`save` 之 `change` 與 `error`、`del` 之 `error`)所帶之列為獨立之複本(`cloneRow`),含位元組值之內容:訂閱函數改動之,不影響同批其後之各筆與呼叫端之值。不用 lodash 之 `cloneDeep`:打包後之 dist 以 `buffer.slice()` 複製 `Buffer` 而與原值共用記憶體(直接使用 src 時則否),`SharedArrayBuffer`、`BigInt64Array`、`BigUint64Array`、`Float16Array` 原樣交回。一般物件之列以其自有可列舉欄位另建後換回原型:以賦值複製者(lodash)會呼叫原型上之同名 setter,事件內之列即少了該欄(補入之主鍵)。
+- S80 呼叫端所給之資料(`cloneInput`)與 `select` 之快取(`setCache`、`getCache`)以 `cloneData` 複製,含位元組值之內容:呼叫端於呼叫後改動原 `Buffer` 等,不影響送出者;改動 `select` 所得之列,不影響其後由快取回傳者。不用 `cloneDeep` 之原因同 S79。`emitChange` 之結果(`cloneDeep(res)`)只含筆數與文字,不在此列。
+- 自帶 `toPostgres` 之物件不檢核:為驅動之自訂出口,照其回傳值送出。查得欄型別之後、寫入之前欄型別被他連線變更者,以變更前之型別判定(README 已載:寫入期間不要變更欄型別)。
+- 位元組值於其餘型別不檢核:文字類(`TEXT`、`VARCHAR`、`CHAR`、`NAME`、列舉、`XML`、`JSON`)為其 UTF-8 文字,不是合法 UTF-8 或含 NUL 者由伺服器拒絕;`UUID` 之 16 個位元組即該識別碼;`JSONB`、`INET`、`BIT`、幾何、範圍、陣列等型別依內部格式解讀,格式不合者由伺服器拒絕(實測表見〈已知限制〉③).
 - 物件或陣列**之內**之位元組值不轉換,存入 `JSON.stringify` 之結果(README 已載).
-- 盤點:`rg -n "bytesToBuffer\(|hasBlob\(|hasArray|jsonArrays\(" src`(定義各 1 於 `cvWrite.mjs`;使用:`bytesToBuffer` 2、`hasBlob` 1、`hasArray` 1、`jsonArrays` 3).新增以綁定參數寫入資料值之路徑須經同組函數.
-- 測試:`unit-rowinput`(三個 describe,假驅動:綁定值、語句數、事件、批次重做)、`unit-cvwrite`(`isSameStored` 判定表)、`api-write-safety`〈bytes, Blob, and arrays in JSON columns〉(20 種位元組 × 6 條寫入路徑,8 種陣列 × 6 條,domain、schema、不可序列化者).
-- 已知限制:①lodash 不複製之 `SharedArrayBuffer`、`BigInt64Array`、`BigUint64Array`、`Float16Array`,呼叫後於落定前改寫其內容者會反映於寫入內容;②以 `instanceof` 判定,他 realm(如 `vm`)之 `ArrayBuffer` 不轉換(以內部槽判定者對每一欄值耗時數微秒,大批寫入時逾其餘檢核之總和).
+- 盤點:`rg -n "bytesToBuffer\(|blobColOf\(|needTypes\b|unfitOf\(|jsonArrays\(" src`(定義各 1 於 `cvWrite.mjs`;使用:`bytesToBuffer` 2、`blobColOf` 1、`needTypes` 1、`unfitOf` 2、`jsonArrays` 3).S75、S76 之站點為 `insertBatches`(`insert`、`insertBulk` 共用)與 `save` 逐筆取得 `fields` 之後各 1;命中 15 行 = 匯入 1 + 使用 9 + 定義 5.新增以綁定參數寫入資料值之路徑須經同組函數.`rg -n "cloneRow\(v\)" src/WOrmPostgresql.mjs`(7 處:`save` 5、`del` 2)且 `rg -n "\[cloneDeep\(v\)\]" src`(空);`rg -n "isLongName\b" src`(7 行:`buildSql.mjs` 定義 1、使用 1;`cvWrite.mjs` 匯入 1、使用 1;`WOrmPostgresql.mjs` 匯入 1、使用 1、註解 1).
+- 測試:`unit-rowinput`(六個 describe,含 S77 之欄名、S78 之 63 與 64 位元組〔含多位元組字元〕、S79、S80 之複本,後者另以子行程造出打包後之條件;假驅動:綁定值、語句數、事件、批次重做)、`unit-cvwrite`(`isSameStored` 判定表)、`api-write-safety`〈bytes, Blob, and arrays in JSON columns〉(20 種位元組 × 6 條寫入路徑,8 種陣列 × 6 條,domain、schema、不可序列化者;S75 之 15 種型別(含 domain)× 12 種位元組值,S76,S78 以真資料表驗他欄不被寫入,文字類與 `UUID` 照原行為者).
+- 已知限制:①(已解除,見 S80);②以 `instanceof` 判定,他 realm(如 `vm`)之 `ArrayBuffer` 不轉換(以內部槽判定者對每一欄值耗時數微秒,大批寫入時逾其餘檢核之總和);③S75 只及於數值、日期、時間、布林型別:`INET`、`CIDR`、`MACADDR`、`POINT`、`BIT`、`VARBIT`、`PG_LSN`、範圍與陣列型別收到長度恰合內部格式之位元組值者,仍存成其所解讀之值(實測:6 個位元組於 `MACADDR`、16 個於 `POINT`、8 個於 `PG_LSN`);④物件、數字、布林、日期於 `BYTEA` 欄存其文字之位元組(驅動之行為,未改).
 
 ## 案例表閘門最終結果(第 3 次執行 v10:定稿實作 vs HEAD `8133f58`;工具 `tmp/cases/gate.mjs v10`;歷程 v8 → v9〔wsemi 組加註 `schema` 旗標重跑〕→ v10〔外審 sol 後 `src/emitKnex.mjs`、`buildSql.mjs`、`WOrmPostgresql.mjs` 有改,整表重跑;runner 加整表全欄快照 `unchangedFull`、預言機改在 select 之前取得;歸類器 patch 4〕)
 
@@ -628,7 +636,7 @@
 - `docker volume ls -q -f dangling=true | wc -l` 於全套測試前後 (不增)
 - 第 153、161、162 項(R18):`rg -n "console\.|process\.(stdout|stderr|emitWarning)" src` (無程式碼,僅註解)、`rg -n "diag\(" src/WOrmPostgresql.mjs` (4 處)、`rg -n "outErr\(" src/WOrmPostgresql.mjs` (使用 2 處:`pgClient`、`pgWait`)、`rg -n "diag\.(err|mask)\(" src/WOrmPostgresql.mjs` (各 1 處程式碼,於 `outErr`)、`rg -n "from 'wsemi/src/getDiag(Secrets)?\.mjs'" src` (各 1)、`ls src/getDiag.mjs` (不存在)
 - 逾時、快取世代、關閉之單一出口(R24、R4、R23;op1534):`rg -n "pgWait\(" src/WOrmPostgresql.mjs` (4)、`rg -n "\.destroy\(" src/WOrmPostgresql.mjs` (1)、`rg -n "let gen = cacheGen" src/WOrmPostgresql.mjs` (2)、`rg -n "await pgClose\(client, '" src/WOrmPostgresql.mjs` (8)、`rg -n "pgEnd\(" src/WOrmPostgresql.mjs` (2)、`rg -n "err: err\.message|res = err\.message" src/WOrmPostgresql.mjs` (空)
-- 第 66 項(R17):`rg -n "chkOrmStr\(" src` (WOrmPostgresql 4、cvWrite 2)、`rg -n "chkOrmData\(" src` (恰 1)、`rg -n -i "isCleanStr|isWellFormed|toWellFormed|reLone" src` (空)、`rg -n "emitError\('save', \[|emitChange\('insert', \[" src/WOrmPostgresql.mjs` (皆 `[cloneDeep(v)]`,4 處)、`rg -n "needConn" src/WOrmPostgresql.mjs` (save、del 各 2 處)
+- 第 66 項(R17):`rg -n "chkOrmStr\(" src` (WOrmPostgresql 4、cvWrite 2)、`rg -n "chkOrmData\(" src` (恰 1)、`rg -n -i "isCleanStr|isWellFormed|toWellFormed|reLone" src` (空)、`rg -n "emitError\('save', \[|emitChange\('insert', \[" src/WOrmPostgresql.mjs` (皆 `[cloneRow(v)]`,5 處)、`rg -n "needConn" src/WOrmPostgresql.mjs` (save、del 各 2 處)
 
 ## 已知限制(文件化)
 
@@ -756,6 +764,11 @@
   - B78 第一層欄位為 `Blob`(含 `File`)者失敗(原存為文字 `{}`)(R28).
   - B79 JSON、JSONB 欄收到之陣列以 JSON 存入(原 `[]` 存為 `{}`,其餘被拒);有陣列值之 `insert`、`insertBulk` 多一句查詢而須 `SELECT` 權限(R28).
   - B80 `save` 對 JSON 欄之字串一律送出(原與讀回之字串相等者視為相同而不寫)(R26).
+- 位元組值於數值、日期、時間、布林欄,陣列於 `BYTEA` 欄(2026-12-27;晚於 1.0.110;README〈Breaking changes (bytes in number, date and boolean columns, arrays in `BYTEA` columns)〉):
+  - B81 數值、日期、時間、布林欄之位元組值失敗(原長度恰合者靜默存成他值,其餘由伺服器以他種訊息拒絕);有位元組值之 `insert`、`insertBulk` 多一句查詢而須 `SELECT` 權限(R28 S75).
+  - B82 `BYTEA` 欄之陣列失敗(原存成 PostgreSQL 陣列文字之位元組)(R28 S76).
+  - B83 逾 63 位元組之資料鍵失敗(原由伺服器截短,有同名之欄者靜默寫入該欄,無者以欄不存在拒絕)(R28 S78).
+  - B84 S73、S75、S76 之訊息由 `[data[<k>]]` 改為 `[data[<k>].<欄>]`(1.0.110 只有 S73 已發布)(R28 S77).
 - 不變:`{}`/未給 find 為全部、`$in:[]` 恆假、受支援運算子(`$ne $gt $gte $lt $lte $in $nin` 與欄位等值、`$and`、`$or`)之 SQL 與 values(以 1500 筆隨機白名單 find 差分驗證:HEAD 與現行 mongo-sql 輸入之 SQL/values 逐字相同、命中集合相同,僅限不含 B33/B36 轉譯類者)、Date(`opt.nin` 表名守門為 mongo-sql 時代之性質,第 58 項後已移除,`$nin` 於含 `$` 之表名亦可用,C8).
 
 ## 〔delAll 與 find 之頂層語意〕(主控 2026-10-16 依使用者裁示寫入;全系列規格)

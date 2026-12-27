@@ -16,6 +16,7 @@
 | **失敗與事件之回報形狀**(op1534:一律以錯誤物件 reject〔含 `delAll`、`createTable`〕;事件訊息與逐筆 `err` 恆為非空字串,取不到者 `unknown error`,`AggregateError` 自身有訊息者只取之、無訊息者為其各項之訊息;建構驅動失敗同連線失敗通道;驅動未送出之語句為失敗 `query returned no result`;`change` 之 `res` 為複本;`save` 之 `autoInsert` 只有 `false` 關閉) | R25、R24 S60、R18 站點 1、15、16 | `unit-diagerr`(F1、F3、F7、F8)、`unit-end-after-write`(E6、E7)、`unit-readable-probe`(autoInsert)、`unit-clienterr`(C2)、`api-diaglog` | **完成(2026-12-24 op1534),待主控複審與發布** |
 | **一批之列、`undefined` 欄、`save` 之內容相同**(統一規格 2026-12-26 增訂:`[{}]` 為一列沒有主鍵之資料;空批仍檢核 `option`;同批同主鍵依序套用;`undefined` 欄視為未給;`nModified` 以存入後之內容判定,由資料庫以記錄比對,相同者不執行更新;給定之欄整個取代現值) | R26(S65–S67)、R27(S68–S71)、B73–B76 | `unit-rowinput`、`api-write-safety`、`unit-cvwrite`、`unit-readable-probe`、`unit-cache-race` | **完成(2026-12-26),待主控複審與發布** |
 | **位元組值、Blob、JSON 欄收到陣列**(列之第一層欄位值:`ArrayBuffer`、`SharedArrayBuffer` 換為同一段記憶體之 Buffer 再送出與比對;`Blob`、`File` 以固定詞彙拒絕;`json`、`jsonb` 欄之陣列以 JSON 文字送出,欄位型別只在有陣列值時於同一連線多查一句;`json`、`jsonb` 欄之字串一律送出,由資料庫判定) | R28(S72–S74)、R26、B77–B80 | `unit-rowinput`、`unit-cvwrite`、`unit-diagerr`(F7b)、`api-write-safety`〈write: bytes, Blob, and arrays in JSON columns (R28)〉 | **完成(2026-12-26),待主控複審與發布** |
+| **數值、日期、時間、布林欄之位元組值,`BYTEA` 欄之陣列:明確失敗**(原由伺服器依該型別之內部格式解讀,長度恰合者靜默存成他值;`invalid data: bytes can not be stored at [data[k].<欄>]`、`invalid data: an array can not be stored at [data[k].<欄>]`,`Blob` 之訊息亦同此格式;逾 63 位元組之資料鍵明確失敗;寫入途中之事件所帶之列為獨立之複本;有位元組值之 `insert`、`insertBulk` 於同一連線多查一句欄位型別,與陣列值共用) | R28(S75–S79)、B81–B84 | `unit-rowinput`、`unit-sqlbuild`、`api-write-safety`〈write: bytes, Blob, and arrays in JSON columns (R28)〉 | **完成(2026-12-27;晚於 1.0.110),待主控複審與發布**;不檢核之型別見 R28 已知限制③④ |
 | **快取不放回舊值**(op1534:`cacheGen` 世代計數;`save`、`del` 逐筆事件之前即清快取) | R4 | `unit-cache-race`(G1–G4) | **完成(2026-12-24 op1534),待主控複審與發布** |
 | **`createTable` 型別推定**(pg1205:int32 外 int64 內〔開區間,不含 ±2^63;`String(-(2**63))` 為 `-9223372036854776000` 逾 int64 下界〕`BIGINT`;逾 int64〔含 ±2^63〕、±Infinity、NaN、非整數 `DOUBLE PRECISION`;真 Date `TIMESTAMPTZ`〔無效 Date 於 createTable 即 `invalid createTable: invalid date value at [i]`〕;ISO 字串須為實際存在之時刻才 `TIMESTAMPTZ`,其餘字串 `TEXT`;BIGINT 讀回為字串) | R21 | `unit-createtable-types`(Y1–Y6)、`api-returnlist-pk`(T1 型別對照真資料庫) | **完成(2026-12-15),待主控複審與發布**;README〈`createTable` column types〉已載 |
 | **訊息不回顯呼叫端輸入**(pg1205:`obj[<值>] is not an effective object` → `invalid createTable: sample is not an effective object`;`can not select by find|pk[…]` → `can not select by find|pk`;欄名與運算子名之定位資訊維持) | R22 | `unit-createtable-types`(Y5)、`unit-diagerr`、`unit-readable-align`、`unit-readable-probe`、`test/tools/diagGolden.json`(4 字串改為固定詞彙,意圖內之變化) | **完成(2026-12-15),待主控複審與發布** |
@@ -55,6 +56,21 @@
 - **`save` 之更新不偵測他人之改動**(同一列同一欄後寫者勝,無版本欄比對)、**`del`、`save` 逐筆之 `err` 只有文字而無 `code`**:為現行契約,README〈Timeouts, retries and concurrent calls〉已載;是否擴充屬另案.
 
 ## 最近一次驗證
+
+欄名長度、訊息之欄名、事件之複本(2026-12-27 修正輪,rb1671b;R28 之 S73、S75 至 S79):
+
+- 全套 `npm test`(含需 docker 之 `api-` 檔):5151 passing/0 failing/610 pending(`npm test --silent -- --no-parallel`,wsemi 1.9.127).下列各段之全套數字為本次改動之前所得.
+- 以尚未發布之 wsemi 1.9.128 跑本次改到之測試檔:`unit-rowinput`、`unit-sqlbuild`、`api-write-safety` 728 passing/0 failing.
+- 修前紅(改前 `src` 搭現行測試):`unit-rowinput`、`unit-sqlbuild` 115 案.變異檢查:首輪 186 項殺 163,存活 23 項中 15 項補案後轉為被殺,8 項等價;`cloneRow` 改寫後另跑 17 項全殺.
+- 新舊對拍(1.0.110;38 種欄型 × 值直送 1,722 格,套件之寫入 1,140 格):不同者只有位元組值於數值等欄與陣列於 `BYTEA` 欄.
+- 主控裁定並補做(2026-12-27,S80):呼叫資料之複製(`cloneInput`)與 `select` 快取改用 `cloneData`,打包後之 dist 亦不與外部共用位元組.全套 `npm test`(經測試鎖):5170 passing (3m) / 0 failing;退回 `cloneDeep` 者新案 7 案轉紅.
+
+數值等欄之位元組值、`BYTEA` 欄之陣列(2026-12-27,rb1671;R28 之 S75、S76):
+
+- 全套 `npm test`(含需 docker 之 `api-` 檔):5081 passing/0 failing/610 pending(`npm test --silent -- --no-parallel`,wsemi 1.9.127).下一段之全套數字為本次改動之前所得.
+- 以尚未發布之 wsemi 1.9.128 跑本次改到之測試檔:`unit-rowinput` 284 passing、`api-write-safety` 200 passing,皆 0 failing.
+- 修前紅(改前 `src` 搭現行測試):`unit-rowinput` 284 案中 68 紅,`api-write-safety` 之 R28 27 案中 2 紅.變異檢查(改動行全數 111 個):首輪殺 108,存活 3 個補案後皆轉被殺.
+- 改前與改後以同一批輸入比對 1,140 格(真 PostgreSQL 17):705 格相同,435 格為本次規格所要求之差異.
 
 位元組值、Blob、JSON 欄收到陣列、錯誤文字取自原值(2026-12-26;R28、R26、R18):
 

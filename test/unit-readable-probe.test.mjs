@@ -526,12 +526,15 @@ describe('site inventory of the probes (R19: no local probe, every site is wsemi
         assert.strictEqual(count(main, /\bisUnreadableData\(/), 5) //呼叫點: insert、insertBulk、save、del 4 + createTable 1
     })
 
-    it('the copy step has one owner, cloneInput: cloneDeep of the caller data is called there only (A3); the four entries call cloneInput, none catches the copy error itself', function() {
+    it('the copy step has one owner, cloneInput: the caller data is copied there only, with cloneData (A3, R28 S80); the four entries call cloneInput, none catches the copy error itself', function() {
         let main = srcOf('WOrmPostgresql.mjs')
-        //cloneInput本體1處return cloneDeep(data); 其餘cloneDeep為內部複本(save逐筆檢核複本、checkData之檢核複本、快取之進出[_cache[key] = cloneDeep(data)為select結果之快取])
-        assert.strictEqual(count(main, /\breturn cloneDeep\(data\)/), 1)
-        assert.strictEqual(count(main, /\b_cache\[key\] = cloneDeep\(data\)/), 1)
-        assert.strictEqual(count(main, /\bcloneDeep\(data\)/), 2)
+        //cloneInput本體1處return cloneData(data); 其餘為select快取之存與取; cloneDeep只用於emitChange之結果(筆數與文字), 不得用於可能含位元組值者(打包後之dist內與原值共用記憶體)
+        assert.strictEqual(count(main, /\breturn cloneData\(data\)/), 1)
+        assert.strictEqual(count(main, /\b_cache\[key\] = cloneData\(data\)/), 1)
+        assert.strictEqual(count(main, /\breturn cloneData\(_cache\[key\]\)/), 1)
+        assert.strictEqual(count(main, /\bcloneData\(/), 3)
+        assert.strictEqual(count(main, /\bcloneDeep\(/), 1)
+        assert.strictEqual(count(main, /\bcloneDeep\(res\)/), 1)
         assert.strictEqual(count(main, /\bdata = cloneInput\(data\)/), 4)
         assert.strictEqual(count(main, /\bdata = cloneDeep\(/), 0)
         //檢核複本(第2份複本: checkData之rowErrOf、save逐筆檢核)亦經cloneInput, 無直接cloneDeep(v)
