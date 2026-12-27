@@ -112,6 +112,29 @@ export let splitDots = (t) => {
     return out
 }
 
+//reNames, 含雙引號之表名內之各段名稱: 雙引號識別字(開頭帶U&者另以跳脫碼書寫)與其外以.分隔之各段
+let reNames = /(u&)?"((?:[^"]|"")*)"|[^".]+/gi
+
+/**
+ * 取表名所含之各段名稱(去引號, 供檢核長度), 分段同quoteTable: 未含雙引號者以.分段; 含雙引號者取各雙引號識別字之名稱(成對之雙引號還原為一個)與其外之各段
+ *
+ * 以U&"..."書寫者之名稱為跳脫碼, 不於此還原, 回傳空字串
+ *
+ * @param {String} table 輸入表名
+ * @returns {Array} 回傳各段名稱陣列
+ */
+export let tableNames = (table) => {
+    if (!table.includes('"')) {
+        return splitDots(table)
+    }
+    return Array.from(table.matchAll(reNames), ([s, u, q]) => {
+        if (q === undefined) {
+            return s.trim()
+        }
+        return u === undefined ? q.replace(/""/g, '"') : ''
+    })
+}
+
 //表名不交 knex 解析(其 raw 對 ? 另行處理: 表名含 ? 者會被改為 $1; 表名字串之 . 與 as 亦會被解析): 以不可能是欄名之佔位詞 "$tbl$" 建 builder,
 //編譯後再把開頭之佔位詞換成 quoteTable(table)(換後整句仍須通過 verifySql)
 let TOK = '"$tbl$"'

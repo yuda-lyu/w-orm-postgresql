@@ -2,6 +2,27 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.
 
+## pg3(`opt.url` 之參數與路徑、`createTable` 之表名長度;2026-12-27;規則帳本 R29 S87、S88)
+
+- **驅動解析網址時不報[認不出主機]**:省略 `postgresql://` 者(`h:5432`)、前有空白者,`pg-connection-string` 當成相對路徑,主機改為預設.此時若照樣設定資料庫名稱,會連到本機之同名資料庫,故此類寫法於建構時拒絕,其餘一律設定.
+- **一律[先佔位、解析後設定名稱]比逐類判斷簡單**:參數、socket、沒有主機各寫法之資料庫來源不同(路徑、`db` 參數、空白後之文字),解析後設定則不必分辨.純英數之名稱仍照寫入字串,使原有效設定交給驅動之字串逐字不變,對拍與遮罩皆不受影響.
+- **socket 之寫法於 Windows 無從實連**:以具名管道代替 socket 檔,可驗 `/資料夾` 與 `?host=` 兩類;`socket:` 只能核對驅動解析後之連線設定.
+- **畸形網址之測試**原以 `/` 造出[密碼之片段落入主機或資料庫名稱]之情境;`/` 改為建構時拒絕後,此類案改以 `?`、`#` 造出.
+
+## ob1681b(資料庫名稱依字面使用、名稱之長度上限;2026-12-27;規則帳本 R29 S85、S86)
+
+- **驅動解碼路徑用 `decodeURI` 而非 `decodeURIComponent`**(`pg-connection-string` 2.14.1):`; / ? : @ & = + $ , #` 之百分比編碼不還原,`.`、`..` 被當成路徑段落;密碼含空白或未成對之 `%` 時整串另行編碼一次.故只把名稱編碼後接上,得不到逐字相同.
+- **另給 `database` 無效**:給了 `connectionString` 者,其解析結果蓋過其他各項.要指定資料庫名稱,須於 Client 建構之後、連線之前改 `client.connectionParameters.database`(啟動封包取自此)與 `client.database`.
+- **假伺服器收到之啟動參數是最直接之證據**:只看所組出之連線字串,看不出驅動怎麼解讀.`test/tools/fakePgServer.mjs` 之 `startups` 即真驅動實際送出者.
+- **需要連線參數之測試**直接把參數接於 `opt.url` 之埠之後(pg3 起;原須把資料庫一併寫於 `opt.url`).
+
+## ob1681(決定儲存位置之設定給了而無效者拒絕;2026-12-27;規則帳本 R29)
+
+- **NUL 與孤立代理字元並存時,原報 NUL**:共用之 `getLoc` 只檢孤立代理,直接換用會改變先報之原因,故先以 `chkOrmStr` 檢兩者,再交 `getLoc`.
+- **PostgreSQL 截短逾 63 位元組之名稱**:63 與 64 位元組而前 63 相同之兩個 `db` 或 `cl` 為同一處(實測);`t`、`public.t`、`"t"` 亦為同一表.
+- **不並行跑全套時 8 個測試容器同時存在**:mocha 先執行各檔根層之 `before` 才跑第一案.要一次一個容器者逐檔執行.
+- **盤點腳本先去除字串與樣板字串者,數不到寫在樣板字串內之呼叫**:`src/chkStoreOpt.mjs` 之 `chkReadable(` 在樣板字串內,計數為 0;改讀原始檔計數.
+
 ## op1534(逾時、快取世代、單一失敗通道、關閉失敗不影響結果;2026-12-24;規則帳本 R4、R23–R25)
 
 - **驅動之 `end()` 不是中斷**:它送出結束訊息後等對方關閉,對方不回應即永不落定,且佔住之 socket 使行程不結束.要放棄一條連線只能銷毀 `client.connection.stream`,其後驅動會再發一次 `error` 事件,須以「已由本套件中斷」之登記略過,否則每次逾時都多一則 `client error` 診斷.
@@ -86,7 +107,7 @@
 - **順序(有效)**:先讀 dspec 與設計 §4.1、§6 → `npm i wsemi@latest` → 刪自製 `getDiag.mjs`、改 src(只動 2 個診斷站點與驅動呼叫)→ 假驅動單元測試(`test/tools/fakePg.mjs`)→ 對 HEAD 副本取修前紅 → 真驅動 api 測試 → 變異 → 文件.全套 `npm test` 只要約 2 分鐘(3773 案),不必背景等待.
 - **本套件之對外錯誤值遮罩採「驅動呼叫之單一接縫」而非逐 catch 站點**(`pgClient`、`pgConnect`、`pgRun`、`pgEnd` 內 `throw diag.err(err)`):各操作之後端錯誤出口有 ≥ 25 處(`Promise.reject`、`.catch((err) => err.message)` 之逐筆 err、`emitError` 之訊息引數),但**混合 catch**(同一 try 內有驅動呼叫與本套件自身之固定詞彙 throw,如 `selectByPk` 之 `can not select by pk[…]`)若逐 catch 包 `diag.err` 就會把固定詞彙一併遮罩(密碼恰為其子字串即切碎).於接縫遮罩使「外來值」之界線與程式結構一致,新增驅動呼叫只要走接縫即不會漏;`unit-diaglog` 以掃描鎖住 `client.query(` 等恰 1 處.使用端存取器/Proxy/`toString` 拋出之值(`cloneDeep`、`createTable` 讀樣本)為另一類外來值,逐站包;`createTable` 之驗證 catch 內自身與外來混雜,以 `ours`(WeakSet,`ownErr` 登記,同 `cvFind.mjs` 之 `ours`)區分.
 - **接縫改成 `async` 函數後 `client.query(...)` 同步拋出會變成 reject**(`.then().catch()` 鏈上由逐筆 catch 接住,而非外層 catch);pg 之 `Client.query` 不同步拋,實務無差,但屬行為細節.
-- **含憑證之 reject 用真驅動造法**:①畸形網址(密碼含 `@` 後接未編碼 `/`)→ `getaddrinfo ENOTFOUND <片段>`(PG-R3;片段用 `.invalid` 結尾使解析即時失敗,不然每次等 DNS 約 2.7 秒);②**後端回顯資料值**:把資料值設成等於連線密碼(容器 url 密碼為 `password`),INTEGER 欄寫入或比較 `'password'` → `invalid input syntax for type integer: "password"`(22P02);`createTable` 表名取密碼,第二次建表之 `relation "password" already exists`;`del`/`save` 逐筆 err 同理.錯誤密碼之後端訊息**不**回顯密碼.
+- **含憑證之 reject 用真驅動造法**:①畸形網址(密碼含 `@` 後接未編碼 `?`;`/` 自 pg3 起於建構時拒絕)→ `getaddrinfo ENOTFOUND <片段>`(PG-R3;片段用 `.invalid` 結尾使解析即時失敗,不然每次等 DNS 約 2.7 秒);②**後端回顯資料值**:把資料值設成等於連線密碼(容器 url 密碼為 `password`),INTEGER 欄寫入或比較 `'password'` → `invalid input syntax for type integer: "password"`(22P02);`createTable` 表名取密碼,第二次建表之 `relation "password" already exists`;`del`/`save` 逐筆 err 同理.錯誤密碼之後端訊息**不**回顯密碼.
 - **假驅動測試**:`WOrmPostgresql` 於建構時讀 `pg.Client`(`let PgClient = pg.Client`),測試於建構期間暫時換入假類別、建構後還原,即可逐階段(`new`、`connect`、`query`〔依語句文字分流〕、`end`)觸發任意值之拋出/reject,不需 docker.注意 `{ ...ex }` 展開會執行 opt 之 getter,測選項 getter/快照要用原樣傳入之 `buildRaw`.
 - **wsemi 語料接線**:`_diagCases.mjs` 之 `wire:true` 案(wsemi 1.9.116 時 24 案,逐版增加);用 `DISPOSITION` 表逐案處置(detail+reject / adapt / n/a),並以「分類完整」案防日後 wsemi 新增 wire 案而本套件漏接.語料案之期望形狀多為其 `call()` 之回傳形狀,接線版要自行轉成對應形狀(例 R12 之 `{ e, r, c }`)或另寫等價斷言.R02(畸形網址片段)語料宣告 2 個 url 來源而本套件之 `opt.url` 只有 1 個,改以自建等價案與真驅動案.
 - **真驅動 `DatabaseError` 實例自帶 `name = 'error'`**(wsemi 1.9.31/1.9.32 時):wsemi 之類別名規則優先取實例 `name`,故宣告 `types: ['DatabaseError']` 對真驅動錯誤不生效(`errType` 為 `Error`,舊自製版取建構子名為 `DatabaseError`),當時測試放寬為 `['Error','DatabaseError'].includes(...)`.**1.9.33 已解**(`types` 另以建構子名比對),放寬已收緊,見〈第 187 項 a-pg〉.

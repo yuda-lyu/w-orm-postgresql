@@ -5,6 +5,7 @@
 import pg from 'pg'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
+import genPgConn from '../../src/genPgConn.mjs'
 
 
 let execFileAsync = promisify(execFile)
@@ -76,11 +77,23 @@ let rmContainer = (cname) => {
     return docker(['rm', '-f', '-v', cname]).catch(() => {})
 }
 
+/**
+ * 以連線位址與資料庫名稱建構尚未連線之pg.Client(連線設定由src之genPgConn組出, 與被測套件同一處)
+ *
+ * @param {String} url 輸入連線位址字串
+ * @param {String} db 輸入資料庫名稱字串
+ * @returns {Object} 回傳pg.Client
+ */
+export let newPgClient = (url, db) => {
+    let { connectionString, setDb } = genPgConn(url, db)
+    return setDb(new pg.Client({ connectionString }))
+}
+
 //probeReady, 以pg直連容器對外埠試跑SELECT 1
 //不使用容器內pg_isready, 因postgres映像初始化期間會先啟動僅監聽unix socket之臨時服務,
 //pg_isready預設亦走unix socket故會提早回報就緒, 直連TCP方為測試實際所走路徑
 let probeReady = async (url) => {
-    let client = new pg.Client({ connectionString: `${url}/${db}` })
+    let client = newPgClient(url, db)
     let ok = false
     try {
         await client.connect()
@@ -181,7 +194,7 @@ export let hasVolume = async (vname) => {
  * @returns {Promise<Object>} 回傳已連線之pg.Client, 用畢須end
  */
 export let connectPg = async (info) => {
-    let client = new pg.Client({ connectionString: `${info.url}/${info.db}` })
+    let client = newPgClient(info.url, info.db)
     await client.connect()
     return client
 }

@@ -2,7 +2,7 @@ import assert from 'assert'
 import pg from 'pg'
 import cvOrmStrCases from 'wsemi/src/_cvOrmStrCases.mjs'
 import WOrm from '../src/WOrmPostgresql.mjs'
-import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
+import { startPg, stopPg, connectPg, newPgClient } from './tools/pgContainer.mjs'
 
 
 //字串良構(第 66 項批 1e): 主鍵值、寫入資料之字串值與鍵名(含巢狀/陣列)之孤立代理字元與主鍵之 NUL 一律拒收.
@@ -658,6 +658,65 @@ describe('wellformed: postgresql-specific', function() {
     })
 
     //預設主鍵 time(INTEGER): 資料字串值之檢核與主鍵欄名無關; 路徑中之主鍵名為建構時已驗證之識別字
+    describe('opt.db is used literally as the name of the database (R29)', function() {
+        for (let db of ['a%62', 'a?b=c&d#e', 'a/b', '..', ' a b ', 'a+b:c@d[e', 'a"b', '資料庫😀', 'a'.repeat(63), '中'.repeat(21)]) {
+            it(`${JSON.stringify(db)}: rows are written to and read from the database of exactly this name`, async function() {
+                let q = `"${db.replace(/"/g, '""')}"`
+                await admin.query(`DROP DATABASE IF EXISTS ${q}`)
+                await admin.query(`CREATE DATABASE ${q}`)
+                let c = newPgClient(ct.url, db)
+                try {
+                    await c.connect()
+                    assert.strictEqual((await c.query('SELECT current_database() AS v')).rows[0].v, db)
+                    await c.query('CREATE TABLE t (id TEXT PRIMARY KEY, name TEXT)')
+                    let wo = WOrm({ url: ct.url, db, cl: 't', pk: 'id' })
+                    assert.deepStrictEqual(await wo.insert({ id: '1', name: 'n' }), { n: 1, nInserted: 1, ok: 1 })
+                    assert.deepStrictEqual(await wo.select(), [{ id: '1', name: 'n' }])
+                    assert.deepStrictEqual((await c.query('SELECT id, name FROM t')).rows, [{ id: '1', name: 'n' }])
+                }
+                finally {
+                    await c.end().catch(() => {})
+                    await admin.query(`DROP DATABASE IF EXISTS ${q} WITH (FORCE)`)
+                }
+            })
+        }
+
+        for (let tail of ['?application_name=w1', '/?application_name=w1&database=postgres', '/']) {
+            it(`opt.url ends with ${tail}: the database is opt.db, and the server sees the parameters`, async function() {
+                let app = tail.includes('w1') ? 'w1' : ''
+                for (let db of ['a?b=c&d#e', ct.db]) {
+                    let q = `"${db.replace(/"/g, '""')}"`
+                    if (db !== ct.db) {
+                        await admin.query(`DROP DATABASE IF EXISTS ${q}`)
+                        await admin.query(`CREATE DATABASE ${q}`)
+                    }
+                    let c = newPgClient(ct.url, db)
+                    try {
+                        await c.connect()
+                        await c.query('DROP TABLE IF EXISTS twhere')
+                        await c.query('CREATE TABLE twhere (id TEXT PRIMARY KEY, db TEXT DEFAULT current_database(), app TEXT DEFAULT current_setting(\'application_name\'))')
+                        let wo = WOrm({ url: `${ct.url}${tail}`, db, cl: 'twhere', pk: 'id' })
+                        assert.deepStrictEqual(await wo.insert({ id: '1' }), { n: 1, nInserted: 1, ok: 1 })
+                        assert.deepStrictEqual(await wo.select(), [{ id: '1', db, app }])
+                        assert.deepStrictEqual((await c.query('SELECT * FROM twhere')).rows, [{ id: '1', db, app }])
+                        await c.query('DROP TABLE twhere')
+                    }
+                    finally {
+                        await c.end().catch(() => {})
+                        if (db !== ct.db) {
+                            await admin.query(`DROP DATABASE IF EXISTS ${q} WITH (FORCE)`)
+                        }
+                    }
+                }
+            })
+        }
+
+        it('names of 64 bytes would be cut by the server (why the constructor refuses them)', async function() {
+            let s = 'b'.repeat(63)
+            assert.strictEqual((await admin.query(`SELECT 1 AS "${s}xx"`)).fields[0].name, s)
+        })
+    })
+
     describe('default pk name', function() {
         it('should name the configured pk column in the path', async function() {
             await admin.query(`DROP TABLE IF EXISTS ${CL}`)

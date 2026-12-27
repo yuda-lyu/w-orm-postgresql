@@ -44,9 +44,14 @@ describe('A1 option container itself cannot be read', function() {
         }
     }
 
-    it('control: opt or option that is readable (ownKeys trap throws, Symbol.toStringTag throws, number 5) is never enumerated or tagged: constructs and runs as before', async function() {
+    it('control: opt or option that is readable (ownKeys trap throws, Symbol.toStringTag throws; option: also number 5) is never enumerated, and a throwing tag does not matter: constructs and runs as before; opt as number 5 is refused as not an object (R29)', async function() {
         for (let f of [ownKeysThrow, tagThrow, () => 5]) {
-            assert.doesNotThrow(() => buildRaw(fakeOf(), f()))
+            if (f() === 5) {
+                assert.throws(() => buildRaw(fakeOf(), f()), (e) => e instanceof Error && e.message === 'invalid opt: must be an object')
+            }
+            else {
+                assert.doesNotThrow(() => buildRaw(fakeOf(), f()))
+            }
             for (let entry of ['insert', 'save']) {
                 let a = mk()
                 let r = await collectOp(a.w, (w) => w[entry](REC(), f()))

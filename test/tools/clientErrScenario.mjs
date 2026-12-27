@@ -7,6 +7,7 @@
 //輸出: 診斷輸出照常走stdout; 最後一行'RESULT:<JSON>'為操作結果(ok或rej); 行程正常結束離開碼為0, 崩潰時由node印錯誤至stderr並以非0結束
 import pg from 'pg'
 import WOrm from '../../src/WOrmPostgresql.mjs'
+import { newPgClient } from './pgContainer.mjs'
 
 
 let spec = JSON.parse(process.argv[2])
@@ -17,7 +18,7 @@ if (opt.funLog === true) {
     opt.funLog = (...a) => logs.push(a)
 }
 
-let ctl = new pg.Client({ connectionString: `${url}/${db}` })
+let ctl = newPgClient(url, db)
 await ctl.connect()
 
 //strike, 令client之後端中斷, 並等到驅動確認連線已結束('end'事件, 於其'error'事件之後); 須先掛'end'再中斷, 以免事件早於監聽

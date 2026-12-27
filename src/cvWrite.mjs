@@ -11,7 +11,7 @@ import isEqual from 'lodash-es/isEqual.js'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import { cvColumn, isDateValue } from './cvFind.mjs'
-import { ALIAS, quoteTable, splitDots, isLongName } from './buildSql.mjs'
+import { ALIAS, quoteTable, splitDots, tableNames, isLongName } from './buildSql.mjs'
 export { quoteTable }
 
 
@@ -28,18 +28,18 @@ export let quoteKey = (k) => `"${String(k).replace(/"/g, '""')}"`
 //reQuoted, 引用後之表名須全由雙引號識別字以.相接而成(內含之雙引號須成對加倍); 兩種選項互斥(首字元不同), 無回溯風險
 let reQuoted = /^"(?:[^"]|"")+"(?:\."(?:[^"]|"")+")*$/
 
-//reBareSeg, 未加引號表名之一段(以.分隔): PostgreSQL未引號識別字形(字母或底線開頭, 其後字母/組合符號/數字/底線/$), 至多63 bytes
+//reBareSeg, 未加引號表名之一段(以.分隔): PostgreSQL未引號識別字形(字母或底線開頭, 其後字母/組合符號/數字/底線/$)
 let reBareSeg = /^[\p{L}_][\p{L}\p{M}\p{N}_$]*$/u
 
 /**
  * 檢核並引用createTable之表名
  *
- * 兩種形式擇一: ①未含雙引號者, 以.分隔之每一段須為識別字形(reBareSeg, 至多63 bytes), 即一般名稱或schema.table
+ * 兩種形式擇一: ①未含雙引號者, 以.分隔之每一段須為識別字形(reBareSeg), 即一般名稱或schema.table
  * (含空白、連字號、分號、關鍵字等者一律拒絕, 如'IF NOT EXISTS t'不再被當成DDL片段);
  * ②含雙引號者須為完整雙引號名稱(內含之雙引號成對加倍, 以.相接).
  * 兩者經quoteTable(與insert、save等路徑同法)引用後, 須全由雙引號識別字以.相接而成;
  * 否則(含未成對之雙引號、被原樣輸出之JSON取值運算子或::轉型尾巴、空片段、.*)一律拒絕.
- * 不接受非字串、空字串、含NUL或孤立代理字元者.
+ * 不接受非字串、空字串、含NUL或孤立代理字元者, 與任一段名稱(去引號後)逾63 bytes者(被伺服器截短而指到他表).
  *
  * @param {String} table 輸入表名
  * @returns {String} 回傳引用後之表名
@@ -49,7 +49,7 @@ export function cvTable(table) {
     if (!isstr(table) || table === '' || chkOrmStr(table) !== null) {
         throw new Error('invalid table name')
     }
-    if (!table.includes('"') && !splitDots(table).every((s) => reBareSeg.test(s) && !isLongName(s))) {
+    if (!table.includes('"') && !splitDots(table).every((s) => reBareSeg.test(s))) {
         throw new Error('invalid table name')
     }
     let q = null
@@ -59,7 +59,7 @@ export function cvTable(table) {
     catch (err) {
         throw new Error('invalid table name')
     }
-    if (!reQuoted.test(q)) {
+    if (!reQuoted.test(q) || tableNames(table).some(isLongName)) {
         throw new Error('invalid table name')
     }
     return q

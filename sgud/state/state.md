@@ -2,7 +2,7 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證),**只記現況、不寫過程**(過程寫入 `sgud/exp/experience.md`);藍圖(程式碼須長成什麼樣)在 `sgud/rule/rulebook.md`.接續工作先讀本檔.
 
-- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.127`(目前安裝 1.9.127;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件作 `opt.url|db|cl` 與 `5`、`{}`、`''` 同視為未給取預設、不拋錯,見規則帳本 R17 站點表第 1 列與已知限制 2;`unit-wellformed` 斷言實際採用預設).
+- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.128`(目前安裝 1.9.128;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
 - 全部測試:`npm test`;各 `api-` 檔自建 docker 容器(`test/tools/pgContainer.mjs` 之 `PORTS` 登錄,埠序號 0–9 已全用〔8 為 `worm-test-pg-clienterr`、9 為 `worm-test-pg-returnlist`,埠 8451–8460〕,再增須擴 `PORT_COUNT`),不動使用者既有容器 `postgresql-worm`、`mssql-worm`.
 
 ## 功能現況
@@ -22,6 +22,7 @@
 | **訊息不回顯呼叫端輸入**(pg1205:`obj[<值>] is not an effective object` → `invalid createTable: sample is not an effective object`;`can not select by find|pk[…]` → `can not select by find|pk`;欄名與運算子名之定位資訊維持) | R22 | `unit-createtable-types`(Y5)、`unit-diagerr`、`unit-readable-align`、`unit-readable-probe`、`test/tools/diagGolden.json`(4 字串改為固定詞彙,意圖內之變化) | **完成(2026-12-15),待主控複審與發布** |
 | **`order` 之一般物件判定改用 wsemi `isPlainObj`**(第 789 項,2026-12-01;自寫匯出 `isPlainObject` 已刪;只看原型〔含他 realm〕、不讀 `Symbol.toStringTag`、不觸發 `get`;7 種非常規 `order` 行為改變,見 R3、B58–B60) | R3、R19 已知限制 6、S43 | `unit-cvfind`〈cvOrder: the plain-object judgment is wsemi isPlainObj〉、`unit-readable-align` A2(改斷言)、`api-find-whitelist` S10(陷阱鉤子改為任何讀取) | **完成(2026-12-01),待主控複審與發布**;README〈Breaking changes (`order` judged by its prototype)〉已載 |
 | 主鍵值(只讀自有屬性)、寫入路徑、DDL/ON CONFLICT/RETURNING 引用 | R5、R7、R9、R10、R8 | `api-write-safety`、`api-postgresql`、`unit-cvwrite` | 完成 |
+| 決定儲存位置之設定(`opt`、`opt.url`、`opt.db`、`opt.cl`)給了而無效者建構時拋錯,不改用預設;未給(`undefined`、`null`)者取預設;資料庫一律為 `opt.db` 所給者,依字面使用;`opt.url` 可接連線參數,未以 `postgresql://` 等開頭者與於主機之後另有路徑者建構時拋錯;`opt.db` 與 `opt.cl` 之各段名稱逾 63 位元組者建構時拋錯,`createTable` 之表名同此長度 | R29(S81–S88)、B85–B91 | `unit-storeopt`(工具 `test/tools/storeOptCases.mjs`、`storeOptWatch.mjs`)、`unit-dbname`、`api-wellformed`〈opt.db is used literally …〉 | 完成(2026-12-27;晚於 1.0.111) |
 | 字串良構(孤立代理、NUL;wsemi `chkOrmStr`/`chkOrmData`) | R17 | `unit-wellformed`、`api-wellformed` | 完成 |
 | 測試容器與埠 | R15 | `api-container-cleanup` | 完成 |
 | **連線中斷之吸收與交易語句經 `pgq`**(第 162 項:`pgClient(mode)` 建立 client 即掛 `error` 監聽,吸收後經 `diag('client error', { mode, ...diag.brief(e) })` 輸出安全摘要,該次操作以驅動令其後語句 reject 之既有失敗通道回報;`insertBatches` 之 `BEGIN/COMMIT/ROLLBACK` 改 `pgq(…, [])`) | R18 站點 19、R8 | `unit-clienterr`(C1–C4,假驅動)、`api-clienterr`(真後端 + 獨立子行程)、`api-write-safety`(汙染情境 4 案、無字串語句)、`unit-diaglog`(`diag(` 站點恰 4〔pg1205b 增 `client end failed`〕) | **完成(2026-10-31),待主控複審與發布**;README〈Breaking changes (connection interruption, transaction statements)〉已載 |
@@ -56,6 +57,13 @@
 - **`save` 之更新不偵測他人之改動**(同一列同一欄後寫者勝,無版本欄比對)、**`del`、`save` 逐筆之 `err` 只有文字而無 `code`**:為現行契約,README〈Timeouts, retries and concurrent calls〉已載;是否擴充屬另案.
 
 ## 最近一次驗證
+
+決定儲存位置之設定(ob1681、修正輪 ob1681b 與收尾輪 pg3,2026-12-27;R29;wsemi 1.9.128):
+
+- 全套(`npm test`,含需 docker 之 `api-` 檔):5790 passing/0 failing/610 pending.下列各段之全套數字為本次改動之前所得.
+- 修前紅(改前 `src` 搭現行測試):`unit-storeopt` 118 案中 80 紅、`unit-dbname` 於修正輪 357 案中 106 紅,其餘為前後皆綠之對照;收尾輪(改前為修正輪之 `src`)454 案中 78 紅、`unit-cvwrite` 1 紅、`unit-diaglog` 2 紅.收尾輪之 20 種改回或改壞皆有案轉紅;`opt.url` 形式之檢核(改前為其前一步之 `src`)478 案中 22 紅,21 種改回或改壞皆有案轉紅.
+- 變異檢查(改動行全數):上一輪 84 項殺 63,修正輪 62 項殺 61;存活者逐項比對為等價.
+- 新舊對拍(替身驅動,有效設定 300 種、隨機操作 1,500 組;資料庫名稱只用英數與底線):回傳值、事件、連線設定與送出之語句 0 處不同.收尾輪(改前為修正輪之 `src`;`opt.url` 不帶 `/`、路徑、參數,資料庫名稱含特殊字元;有效設定 3,000 種、隨機操作 15,000 組,連線設定取自真驅動之解析結果)亦 0 處不同.
 
 欄名長度、訊息之欄名、事件之複本(2026-12-27 修正輪,rb1671b;R28 之 S73、S75 至 S79):
 

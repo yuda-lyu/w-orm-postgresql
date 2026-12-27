@@ -387,6 +387,14 @@ describe('cvTable: table name for DDL must be plain or fully quoted identifiers 
             assert.throws(() => cvTable(t), (e) => e instanceof Error && /^invalid table name/.test(e.message) && (t === '' || !e.message.replace('invalid table name', '').includes(t)), JSON.stringify(t))
         }
     })
+    it('should reject quoted names over 63 bytes in any part (counted without the quotes), and accept exactly 63', function() {
+        for (let t of [`"${'a'.repeat(63)}"`, `"${'中'.repeat(21)}"`, `"${'""'.repeat(63)}"`, `"${'a'.repeat(63)}"."${'b'.repeat(63)}"`]) {
+            assert.strictEqual(cvTable(t), t)
+        }
+        for (let t of [`"${'a'.repeat(64)}"`, `"${'中'.repeat(22)}"`, `"${'""'.repeat(64)}"`, `"s"."${'b'.repeat(64)}"`, `"${'a'.repeat(64)}"."t"`]) {
+            assert.throws(() => cvTable(t), /^Error: invalid table name$/)
+        }
+    })
     it('should throw for non-string table names', function() {
         for (let t of [null, undefined, 1, {}, [], Symbol('x'), true, () => 'a']) {
             assert.throws(() => cvTable(t), /^Error: invalid table name/)

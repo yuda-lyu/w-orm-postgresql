@@ -4,7 +4,7 @@
 //  S32 呼叫端給的資料容器(insert、insertBulk、save、del之data, createTable之樣本)、選項(建構opt與其成員、option與其returnList)、selectByPk之pk、order、
 //      createTable之cl與pk引數: 判斷函數回false後以chkReadable分辨「不可讀」與「型別不符」; 不可讀者走原失敗通道
 //      (寫入入口: error事件恰一次後reject、不連線、不寫入; 建構: 同步throw), 訊息為固定詞彙 invalid <名稱>: must be a readable value(不含原例外文字)
-//  S33 可讀而型別不符者照既有處理(輸入無效之通道或用預設), 行為不變
+//  S33 可讀而型別不符者照既有處理(輸入無效之通道或用預設), 行為不變; 建構之opt與opt.url、opt.db、opt.cl除外, 給了而無效者拒絕(R29, 逐值之全集見unit-storeopt)
 //  S34 入口階段拒絕之error事件, data引數為null(不把不可讀之值交給訂閱函數)
 //  S35 容器可讀而成員為拋錯之存取器(chkReadable不呼叫存取器)與複製階段之巢狀不可讀值(對齊A2、A3, 見unit-readable-align):
 //      一律轉固定詞彙(invalid opt.<名>|option.<鍵>|sample|data: must be a readable value), 不轉出拋出者之原文字, 仍走原通道
@@ -64,15 +64,7 @@ describe('constructor: opt and its members that cannot be read throw synchronous
     let mismatch = [['number 5', () => 5], ['String wrapper', () => Object('x')], ['plain object', () => ({})], ['null', () => null], ['array', () => []], ['empty string', () => '']]
 
     for (let [label, v] of mismatch) {
-        it(`readable but not a valid value (${label}): url, db, cl, pk, useCache fall back to the defaults as before`, async function() {
-            //url、db
-            let a = capture({ url: v(), db: v() })
-            await a.w.select()
-            assert.strictEqual(a.cfgs[0].connectionString, 'postgresql://user:password@127.0.0.1:5432/worm')
-            //cl
-            let b = capture({ cl: v() })
-            await b.w.select()
-            assert.ok(/"test"/.test(b.Base.raw[0].text), b.Base.raw[0].text)
+        it(`readable but not a valid value (${label}): pk, useCache fall back to the defaults as before`, async function() {
             //pk(預設time)
             let c = capture({ pk: v() })
             let r = await c.w.del({ time: 'a' })
@@ -83,6 +75,24 @@ describe('constructor: opt and its members that cannot be read throw synchronous
             await d.w.select()
             await d.w.select()
             assert.strictEqual(d.Base.calls.filter((x) => x === 'new').length, 2)
+        })
+
+        if (label === 'null') {
+            it('null: url, db, cl are not given and take the defaults', async function() {
+                let a = capture({ url: v(), db: v(), cl: v() })
+                await a.w.select()
+                assert.strictEqual(a.cfgs[0].connectionString, 'postgresql://user:password@127.0.0.1:5432/worm')
+                assert.ok(/"test"/.test(a.Base.raw[0].text), a.Base.raw[0].text)
+            })
+            continue
+        }
+
+        it(`readable but not a valid value (${label}): url, db, cl are refused, not replaced by the defaults, no client`, function() {
+            for (let name of ['url', 'db', 'cl']) {
+                let Fake = fakeOf()
+                assert.throws(() => build(Fake, { [name]: v() }), (e) => e instanceof Error && e.message === `invalid opt.${name}: must be a non-empty string`)
+                assert.deepStrictEqual(Fake.calls, [])
+            }
         })
     }
 
@@ -493,9 +503,11 @@ describe('site inventory of the probes (R19: no local probe, every site is wsemi
         assert.strictEqual(count(main, /\bchkReadable\(/), 9)
         //cvFind: isUnreadableOrder 2
         assert.strictEqual(count(cv, /\bchkReadable\(/), 2)
+        //chkStoreOpt: fail 1(在樣板字串內, codeLines會抹除字串, 故讀原始檔)
+        assert.strictEqual(count(fs.readFileSync('./src/chkStoreOpt.mjs', 'utf8').split(/\r?\n/), /\bchkReadable\(/), 1)
         //其餘檔不得自有探針
         for (let f of fs.readdirSync('./src')) {
-            if (/^(WOrmPostgresql|cvFind)\.mjs$/.test(f) || !/\.mjs$/.test(f)) {
+            if (/^(WOrmPostgresql|cvFind|chkStoreOpt)\.mjs$/.test(f) || !/\.mjs$/.test(f)) {
                 continue
             }
             assert.strictEqual(count(srcOf(f), /\bchkReadable\(/), 0, f)

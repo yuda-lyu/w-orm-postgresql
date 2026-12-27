@@ -486,15 +486,27 @@ describe('連線憑證之遮罩接線(R18-5): 本套件宣告之秘密來源(opt
         assert.strictEqual(d.message, 'dec *** enc *** lower *** end')
     })
 
-    it('畸形網址(密碼含未編碼之@與/): 驅動把片段當主機名或資料庫名, 其片段亦遮罩(診斷輸出與對外reject皆是)', async function() {
-        let url = `postgresql://${USER}:p@S3cretHostPw/rest@127.0.0.1:1`
-        let d = await detailOf(url, new Error('getaddrinfo ENOTFOUND S3cretHostPw and rest'))
-        assert.ok(d.message.indexOf('S3cretHostPw') < 0, d.message)
-        let e = Object.assign(new Error('getaddrinfo ENOTFOUND S3cretHostPw'), { code: 'ENOTFOUND', hostname: 'S3cretHostPw' })
-        let r = await runOp(build(fakeOf({ conn: () => e }), {}, { url }), (w) => w.select({}))
-        assert.ok(r.rej.message.indexOf('S3cretHostPw') < 0 && r.rej.hostname.indexOf('S3cretHostPw') < 0, textOf(r.rej))
-        assert.strictEqual(r.rej.code, 'ENOTFOUND')
-        assert.strictEqual(r.evs[0].e.indexOf('S3cretHostPw'), -1, r.evs[0].e)
+    for (let c of ['?', '#']) {
+        it(`畸形網址(密碼含未編碼之@與${c}): 驅動把片段當主機名, 其片段亦遮罩(診斷輸出與對外reject皆是)`, async function() {
+            let url = `postgresql://${USER}:p@S3cretHostPw${c}rest@127.0.0.1:1`
+            let d = await detailOf(url, new Error('getaddrinfo ENOTFOUND S3cretHostPw and rest'))
+            assert.ok(d.message.indexOf('S3cretHostPw') < 0, d.message)
+            let e = Object.assign(new Error('getaddrinfo ENOTFOUND S3cretHostPw'), { code: 'ENOTFOUND', hostname: 'S3cretHostPw' })
+            let r = await runOp(build(fakeOf({ conn: () => e }), {}, { url }), (w) => w.select({}))
+            assert.ok(r.rej.message.indexOf('S3cretHostPw') < 0 && r.rej.hostname.indexOf('S3cretHostPw') < 0, textOf(r.rej))
+            assert.strictEqual(r.rej.code, 'ENOTFOUND')
+            assert.strictEqual(r.evs[0].e.indexOf('S3cretHostPw'), -1, r.evs[0].e)
+        })
+    }
+
+    it('畸形網址(密碼含未編碼之/): 建構即拋固定詞彙之錯誤(R29), 不含密碼之片段', function() {
+        assert.throws(() => build(fakeOf(), {}, { url: `postgresql://${USER}:p@S3cretHostPw/rest@127.0.0.1:1` }), (e) => e.message === 'invalid opt.url: must not contain a database name, use opt.db')
+    })
+
+    it('網址帶參數者: 組出之連線字串與網址整串皆遮罩', async function() {
+        let url = `${urlOf('Pw9xQz7k')}?application_name=w1`
+        let d = await detailOf(url, new Error(`a ${urlOf('Pw9xQz7k')}/app?application_name=w1 b ${url} c Pw9xQz7k d`))
+        assert.strictEqual(d.message, 'a *** b *** c *** d')
     })
 
     it('查詢參數帶帳密(?user=&password=): 原樣與解碼形式皆遮罩', async function() {
@@ -693,13 +705,13 @@ describe('建構函式訊息不回顯連線網址與帳密(R18-8)', function() {
         }
     })
 
-    it('R18-8 合格之url(含帳密)建構成功, logDetail與funLog選項型別不合者不使建構拋錯; opt本身不是物件亦不拋錯', function() {
+    it('R18-8 合格之url(含帳密)建構成功, logDetail與funLog選項型別不合者不使建構拋錯; opt為null者為未給, 為5者以固定詞彙拒絕(R29)', function() {
         for (let ex of [{}, { logDetail: true }, { logDetail: 'x' }, { funLog: () => {} }, { funLog: 'x' }, { logDetail: 1, funLog: {} }]) {
             let w = WOrm({ url: urlOf(), db: 'worm', cl: 't', ...ex })
             assert.strictEqual(typeof w.select, 'function')
         }
         assert.doesNotThrow(() => WOrm(null))
-        assert.doesNotThrow(() => WOrm(5))
+        assert.throws(() => WOrm(5), (err) => err instanceof Error && err.message === 'invalid opt: must be an object')
     })
 
 })

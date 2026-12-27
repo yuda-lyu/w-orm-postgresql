@@ -4,6 +4,11 @@
 
 | 日期 | 類別 | 對象 | 內容 | 依據 |
 |---|---|---|---|---|
+| 2026-12-27 | 本套件(已處理) | `opt.url` 省略 `postgresql://` | #38 **已處理(2026-12-27,R29 S87)**:驅動認不出主機之寫法(`h:5432`、`h`、`帳號:密碼@h:5432` 等與其前有空白者)建構時拒絕.原記:照收而驅動改連預設之主機(`localhost` 等),錯誤訊息不指明網址寫錯 | `src/genPgConn.mjs`;`test/unit-dbname.test.mjs` |
+| 2026-12-27 | 本套件(已處理) | `opt.url` 於埠之後另帶 `/`、路徑或 `?` 參數 | #36 **已處理(2026-12-27,R29 S87)**:資料庫一律為 `opt.db` 所給者;`?` 參數照交驅動,只有一個 `/` 者視同沒有,另有路徑者建構時拒絕 | `src/genPgConn.mjs`;`test/unit-dbname.test.mjs` |
+| 2026-12-27 | 本套件(已處理) | `createTable` 之表名含雙引號而逾 63 位元組 | #37 **已處理(2026-12-27,R29 S88)**:不論是否以雙引號書寫,任一段逾長者皆拒絕,訊息同其他不合之表名 | `src/cvWrite.mjs` 之 `cvTable`;`test/unit-dbname.test.mjs`、`test/unit-cvwrite.test.mjs` |
+| 2026-12-27 | 本套件(已處理) | `opt.db` 之名稱 | #34 **已處理(2026-12-27,R29 S85)**:資料庫名稱一律依字面使用,連線設定只由一處組出 | `src/genPgConn.mjs`;`test/unit-dbname.test.mjs` |
+| 2026-12-27 | 本套件(已處理) | `opt.db`、`opt.cl` 逾 63 位元組 | #35 **已處理(2026-12-27,R29 S86)**:逾 63 位元組者建構時拒絕.原記:由 PostgreSQL 截短,前 63 位元組相同之兩個名稱為同一處而沒有提示 | PostgreSQL 17 實測;`test/unit-dbname.test.mjs` |
 | 2026-12-26 | 自有套件(w-orm 系列) | `save` 之 `nModified` 之依據 | #32 直接以所給值與查得之現值比較者,凡欄型別會改寫寫入值(日期、數字之文字、`NUMERIC` 之尾零、`JSONB`、定長字串、二進位)即把同值再存算成改動.本套件改由資料庫於同一句內以記錄比對(R26),不增加查詢.建議其餘關聯式後端各以「欄型別 × 值」之矩陣同值再存一次,量出不符之格再定作法 | `test/api-write-safety.test.mjs`、`test/unit-rowinput.test.mjs`;改前 152 組中 94 組為 `nModified: 1` |
 | 2026-12-26 | 本套件(已處理) | 驅動對 `ArrayBuffer` 與陣列之序列化 | #33 **已處理(2026-12-26,R28)**:`ArrayBuffer`、`SharedArrayBuffer` 存其位元組,`Blob` 明確失敗,JSON 欄之陣列以 JSON 存入.原記:`ArrayBuffer` 寫入 `BYTEA` 存成文字 `{}` 之位元組而不報錯;JS 陣列寫入 `JSONB` 欄時,空陣列存成 `{}`,非空陣列依 PostgreSQL 陣列字面值送出而被拒收.皆為 `pg` 之既有轉換,`Buffer`、`Uint8Array` 與以物件包住之陣列不受影響.是否於寫入前拒絕或改以 JSON 文字送出,屬行為變更,由主控決定 | 真 PostgreSQL 17 實測 |
 | 2026-12-25 | 自有套件(w-orm 系列) | 連線階段失敗後 socket 是否放掉 | #31 `pg` 於認證失敗、認證機制或 TLS 不受支援時只回報錯誤而不關 socket,伺服器不關線者即留著並使行程不結束.本套件改為連線失敗一律中斷(R24 S64).其他後端之驅動是否亦如此未查,建議逐庫以「回錯誤而不關線」之假伺服器量一次:呼叫落定當下 socket 是否已銷毀、子行程能否自行結束 | `test/unit-timeout.test.mjs` T9、`test/tools/connFailScenario.mjs` |

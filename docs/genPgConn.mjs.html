@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>genPgConn.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#blobColOf">blobColOf</a></li><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#chkUrl">chkUrl</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genPgConn">genPgConn</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isLongName">isLongName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#needTypes">needTypes</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li><li><a href="global.html#tableNames">tableNames</a></li><li><a href="global.html#unfitOf">unfitOf</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">genPgConn.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>//rePlain, 可逕接於連線字串之資料庫名稱(英數、底線、連字號)
+let rePlain = /^[\w-]+$/
+
+
+//reAddr, 連線位址之前段(scheme:, 與其後之//帳密、主機、埠)與路徑, 其後為參數、片段或結尾; 界線同驅動所用之WHATWG URL, 只分段而不解析各段之內容;
+//開頭之換行與定位字元驅動不計; socket:者之路徑為socket所在之資料夾, 不屬之
+let reAddr = /^([\t\n\r]*(?!socket:)[a-z][a-z\d+.-]*:(?:\/\/[^/?#]*|(?!\/\/)))(\/[^?#]*)?(?=[?#]|$)/i
+
+
+//reAsIs, 驅動不由路徑取得資料庫名稱之連線位址: 以/開頭之socket資料夾、socket:, 與省略scheme而只有參數者
+let reAsIs = /^\/|^[\t\n\r]*(?:\?|socket:)/i
+
+
+/**
+ * 檢核連線位址(R29): 須為驅動認得出主機之寫法, 且主機、埠之後不得帶有路徑(只有一個/者視同沒有)
+ *
+ * 認不出主機者(如h:5432, 驅動視h為scheme)驅動改連預設之主機; 路徑則被驅動當成資料庫名稱, 而資料庫名稱只由opt.db給. 兩者不論內容一律不收
+ *
+ * @param {String} url 輸入連線位址字串, 同opt.url
+ * @returns {String|null} 回傳null(合格)或固定原因字串
+ */
+export let chkUrl = (url) => {
+    if (reAsIs.test(url)) {
+        return null
+    }
+    let addr = reAddr.exec(url)
+    if (addr === null) {
+        return 'must start with a scheme such as postgresql://'
+    }
+    return addr[2]?.length > 1 ? 'must not contain a database name, use opt.db' : null
+}
+
+
+/**
+ * 由連線位址與資料庫名稱組出驅動(pg)之連線設定, 為本套件組出連線設定之唯一處(R29)
+ *
+ * 資料庫一律為db所給者, 依字面使用: 連線位址之各項(含參數)由驅動解析, 再由setDb設定資料庫名稱; 不可逕接於連線字串之名稱, 於其內以固定之x代之.
+ * 不由路徑取得資料庫名稱之連線位址(reAsIs)原樣交給驅動
+ *
+ * @param {String} url 輸入連線位址字串, 須合於chkUrl
+ * @param {String} db 輸入資料庫名稱字串, 同opt.db
+ * @returns {Object} 回傳設定物件, connectionString為交給驅動建構Client之連線字串, setDb為函數, 輸入以該連線字串建構而尚未連線之Client, 設定其資料庫名稱後回傳同一Client
+ */
+let genPgConn = (url, db) => {
+    let name = rePlain.test(db) ? db : 'x'
+    let connectionString = url.replace(reAddr, (all, head) => `${head}/${name}`)
+    let setDb = (client) => {
+        client.connectionParameters.database = db
+        client.database = db
+        return client
+    }
+    return { connectionString, setDb }
+}
+
+
+export default genPgConn
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 23:05:14 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

@@ -45,7 +45,7 @@
   - S30 驅動呼叫經單一接縫(`pgClient`、`pgConnect`、`pgRun`、`pgEnd`),接縫外不得直接呼叫 `new PgClient`、`client.connect|query|end`(R18).
   - S31 主鍵「未帶」(undefined、null、`''`、鍵不存在)與「給了而無效」(包裝物件、物件、陣列、Symbol、BigInt、NaN、無效 Date、函數、Map、Buffer 等)一律拒絕,不補值、不換值(本套件無 autoGenPk,不隨任何設定改變):insert/insertBulk/save 整批 reject 且 error 事件恰一次,del 該筆 `ok:0`,selectByPk 回 `null`,皆不連線.型別化主鍵(number〔非 NaN,含 ±Infinity〕、boolean、真 Date)為有效值並原樣交給驅動(number、Date 為綁定參數;布林於 WHERE 為 `IS TRUE|IS FALSE` 字面值、於 INSERT 為綁定參數)(PG 欄位型別化;與字串 id 型 ORM 之偏離,見 R19 規則 6)(第 557 項,R19).
   - S32 讀取即拋錯之輸入依原失敗通道拒絕:資料容器(insert/insertBulk/save/del 之 data、createTable 之樣本)、選項(建構 opt 與成員、option 與 `option.returnList`)、selectByPk 之 pk、order、createTable 之 `cl` 與 `pk` 引數,於判斷函數回 false 之後以 wsemi `chkReadable` 分辨「不可讀」與「可讀而型別不符」;不可讀者:寫入入口與 selectByPk 為 error 事件恰一次後 reject(不連線、不寫入),建構為同步 throw;訊息固定詞彙 `invalid <名稱>: must be a readable value`(不含原例外文字與值)(R19).
-  - S33 可讀而型別不符者照既有處理(`insert(5)` 回空結果、`opt.url` 為 5 或 String 包裝物件用預設、`option.returnList` 非布林為 false、`selectByPk` 無效主鍵回 null),行為不變(R19).
+  - S33 可讀而型別不符者照既有處理(`insert(5)` 回空結果、`opt.useCache` 為 5 用預設、`option.returnList` 非布林為 false、`selectByPk` 無效主鍵回 null),行為不變(R19);`opt` 與 `opt.url|db|cl` 除外,給了而無效者拒絕(S81、S82,R29).
   - S34 入口階段拒絕之 error 事件,`data` 引數為 `null`(不把不可讀之值交給訂閱函數)(R19).
   - S35 容器可讀而成員為拋錯之存取器(chkReadable 不呼叫存取器;建構 `opt.<鍵>`、`option.returnList`／`option.autoInsert`、createTable 樣本之成員與陣列 `[0]`),及資料內巢狀之不可讀值於複製階段(`cloneDeep` 拋錯)(第 557 項對齊輪 A2、A3,2026-11-20 改:原為「維持原錯誤文字／原訊息」):一律轉固定詞彙 `invalid opt.<鍵>|option.<鍵>|sample|data: must be a readable value`,**不轉出存取器或陷阱拋出之文字**,走原通道(R19).
   - S36 `selectByPk` 之不可讀 pk reject(error 事件恰一次);可讀而無效者回 `null`(R19).
@@ -147,7 +147,7 @@
 ## R9 DDL、ON CONFLICT、RETURNING 與主鍵名:識別字檢核 + 一律雙引號引用(原 T3;run03;W4–W7)
 
 - 規則:凡把**呼叫端或建構設定**提供之名稱(資料鍵、`createTable` 之表名/欄名鍵/pk、`opt.pk`)放進 SQL 文字者,一律 ①先檢核 ②以雙引號引用(內含雙引號加倍),且帶這類文字之語句一律經 `pgq`;不得以 `${名稱}` 直接內插.
-  - `createTable`:`genSqlForCreateTable` 於任何語句送出之前檢核——表名經 `cvTable`(未含 `"` 者以 `.` 分段後每段須為 PG 未引號識別字形 `^[\p{L}_][\p{L}\p{M}\p{N}_$]*$` 且 ≤63 bytes,擋空白/連字號/分號/關鍵字〔如 `IF NOT EXISTS t`、`TEMP t`、`t (a int)`〕等 DDL 片段;含 `"` 者須為完整雙引號名稱;兩者之 `quoteTable` 結果須全由雙引號識別字以 `.` 相接而成,否則 reject;擋 `"` 破壞引號、`->1; …`/`::型別` 等會被原樣輸出之尾巴)、欄名鍵與 pk 為識別字(`isColumnName`,同 find 欄名文法,含 63 bytes 與系統欄名拒收;`Infinity` 自第 58 項起為合法欄名)、樣本物件須至少有一個自有可列舉鍵(`iseobj` 以 for..in 判定而含繼承鍵,原可建出零欄表);不合者 `Error('invalid createTable: …')`,整批 reject、發 1 次 `error` 事件、訊息不回顯值.欄名以 `quoteKey` 引用(與 `genInsert` 同函數),型別為固定常數集合(`getValueType`),不含呼叫端字串;DDL 經 `pgq`.
+  - `createTable`:`genSqlForCreateTable` 於任何語句送出之前檢核——表名經 `cvTable`(未含 `"` 者以 `.` 分段後每段須為 PG 未引號識別字形 `^[\p{L}_][\p{L}\p{M}\p{N}_$]*$`,擋空白/連字號/分號/關鍵字〔如 `IF NOT EXISTS t`、`TEMP t`、`t (a int)`〕等 DDL 片段;含 `"` 者須為完整雙引號名稱;兩者之 `quoteTable` 結果須全由雙引號識別字以 `.` 相接而成,且各段名稱 ≤63 bytes〔R29 S88〕,否則 reject;擋 `"` 破壞引號、`->1; …`/`::型別` 等會被原樣輸出之尾巴)、欄名鍵與 pk 為識別字(`isColumnName`,同 find 欄名文法,含 63 bytes 與系統欄名拒收;`Infinity` 自第 58 項起為合法欄名)、樣本物件須至少有一個自有可列舉鍵(`iseobj` 以 for..in 判定而含繼承鍵,原可建出零欄表);不合者 `Error('invalid createTable: …')`,整批 reject、發 1 次 `error` 事件、訊息不回顯值.欄名以 `quoteKey` 引用(與 `genInsert` 同函數),型別為固定常數集合(`getValueType`),不含呼叫端字串;DDL 經 `pgq`.
   - **大小寫折疊之相容影響**:`createTable` 原以未引號識別字建欄,PG 折為小寫(`{userName:1}` 得欄 `username`),而 insert/save/find/order 皆以雙引號引用欄名(`"userName"`,不折疊),故含大寫之鍵在 HEAD 即「建得出欄卻寫不進、查不到」;今 `createTable` 同樣引用,欄名與其餘路徑逐字一致(`{userName:1}` 得欄 `userName`).唯一受影響之用法:建表時用含大寫之範例物件、其後 insert/save/find 卻全用小寫鍵(原可運作,今小寫鍵對不上 `userName` 而由 PG 回報欄不存在);補救為範例物件改用小寫鍵.全小寫之鍵與既有 129 案不受影響.
   - `ON CONFLICT`(`save` 另給別名而帶 `WHERE`,見 R26):由 `genConflict(pk, row)` 產生——`ON CONFLICT ("pk") DO UPDATE SET "k" = EXCLUDED."k", …`,更新欄 = `row` 之自有可列舉鍵中「值非 `undefined` 且非 pk」者(與 `genInsert` 之欄單同一函數 `colsOf`,故 `EXCLUDED."k"` 必指 INSERT 欄單內之欄,不會把未列於欄單之欄清成預設值);無可更新欄 → `DO NOTHING`;資料鍵經 `colsOf` 檢核 NUL/孤立代理字元(W7);`colsOf` 與 `genInsert` 取值皆為「自有**可列舉**屬性」(`Object.keys` / `propertyIsEnumerable`,外審 Argon F-4:取值原用 `hasOwnProperty` 會讀到自有不可列舉屬性).`insert` 之 `ON CONFLICT ("pk") DO NOTHING`(`insertBulk` 不帶 `ON CONFLICT` 與 `RETURNING`)亦同函數.
   - `RETURNING`:`insertBatches`(`insert`、`insertBulk`)不帶 `RETURNING`(pg1205b 起 `insert(…, {returnList:true})` 以逐筆 `rowCount` 判定,見 R20,原 `RETURNING "pk"::text` 已移除);僅 `save` 之 UPSERT 帶 `RETURNING (xmax = 0)`(固定片段,不含呼叫端名稱),其 UPDATE 帶內容是否改變之比對(欄名經 `quoteKey`,R26).
@@ -234,7 +234,7 @@
   2. **站點全集**(判準:凡把主鍵值、資料字串/鍵名、儲存位址名稱放進 SQL 或連線字串者皆經檢核;**全數已套**):
      | 站點 | 檢核 | 失敗處置 |
      |---|---|---|
-     | 建構 `chkName('url'|'db'|'cl')` | `chkOrmStr`(含 NUL;`isestr` 為真者才檢,非字串〔含 `Object('x')`、`new String('x')` 包裝物件,wsemi 1.9.69 起 `isestr` 只收原始值,W-20〕視為未給用預設,不拋錯,故此站點只收原始字串,`not a string` 不可達) | 建構 throw `invalid opt.<名>: <原因>`;url、db、cl 先於 pk 檢核 |
+     | 建構 `getName('url'|'db'|'cl')` | `chkOrmStr`(含 NUL;`isestr` 為真者才檢,非字串〔含 `Object('x')`、`new String('x')` 包裝物件,wsemi 1.9.69 起 `isestr` 只收原始值,W-20〕給了而無效,另依 R29 拒絕,故此站點只收原始字串,`not a string` 不可達) | 建構 throw `invalid opt.<名>: <原因>`;url、db、cl 先於 pk 檢核 |
      | `idReasonOf(pkv)`(`checkPk`、`rowErrOf`、`del`) | 空字串→`string is empty`;`chkOrmStr`(含 NUL);undefined→`primary key is missing`;NaN、包裝物件、無效/裝飾 Date、其他物件→`unsupported primary key value` | 見下〈處置矩陣〉 |
      | `rowErrOf(v, c, k, needKeys)` → `chkOrmData(c, {root:'data[k]'})` | insert、insertBulk(`checkData`)、save(前置迴圈)對每筆資料之字串值與鍵名(巢狀、陣列、Map/Set 等) | insert/insertBulk 整批 reject;save 逐筆 |
      | `rowErrOf` 之 NUL 頂層鍵前置檢核 | 寫入欄名(頂層自有可列舉且值非 `undefined` 之鍵)含 NUL:`chkOrmStr`;NUL 不屬共用檢核(`chkOrmData` 預設不檢),但令 extended 協定 Parse 截斷;與 `cvWrite.colsOf` 同判準(該處為縱深) | insert/insertBulk 整批 reject、save 逐筆,訊息 `invalid data key: contains NUL at [data[k].<invalid key>]`(不屬共用詞彙,案例表 `free` 組須此) |
@@ -257,7 +257,7 @@
 - 盤點指令(可重跑;判準括號內為預期):
   - `rg -n "chkOrmStr\(" src` (WOrmPostgresql 4、cvWrite 2)、`rg -n "chkOrmData\(" src` (恰 1)、`rg -n "^import chkOrm" src` (3)
   - `rg -n -i "isCleanStr|isWellFormed|toWellFormed|reLone" src` (空)
-  - `rg -n "chkName\(" src` (定義 1 + url、db、cl 共 4)
+  - `rg -n "getName\(" src` (url、db、cl 共 3)
   - `rg -n "rowErrOf\(|checkData\(|pkSnapshot\(|needConn" src/WOrmPostgresql.mjs` (站點全集見上表)
   - `rg -n "emitError\('save', \[|emitChange\('insert', \[" src/WOrmPostgresql.mjs` (皆為 `[cloneRow(v)]`,5 處;R28 S79)
 - 測試與指令:
@@ -269,7 +269,7 @@
 - **外審**:sol(`gpt-6.1-sol` max,18.6 分,額度用盡於收尾前〔22:33,`usage_limit_exceeded`〕,報告 (A)–(E) 已寫出)、minimax(`opencode/minimax-m3.1-flash-free` xhigh,58 分,10 條〔中 6、低 4〕,0 誤報)、agy-flash(`gemini-3.8-flash-high`,16.7 分,3 條;Argon 與 agy-opus 開派前額度 100% 故未派);詳見修正報告〈外審評分表〉(共 19 列:sol 5 條加文件精確度註記 1 列、minimax 10 條、flash 3 條;屬實 18、部分屬實 1〔minimax #1〕、誤報 0).採納而改變實作者:檢核複本獨立於寫入複本(sol #1)、事件交獨立快照與 Date 主鍵快照(sol #2)、全批失敗免連線(sol #3)、欄名文法先於資料良構檢核(sol #4)、事件交寫入複本快照而非檢核複本(flash #1)、單元層補死埠 API 斷言(flash #2)、NUL 資料鍵與 `createTable` 引數改於連線前拒收(minimax #1、#10);僅改文件/帳本者:minimax #3、#4、#6、#7、#8 與 sol 之文件精確度註記;未動者:minimax #2、#5、#9(既有行為,見〈已知限制〉).
 - 已知限制:
   1. `toJSON`/`toPostgres` 之輸出不檢查(無法不執行呼叫端程式碼而得;wsemi 已知限制 ①),可輸出未檢核字串而被改寫為 U+FFFD.
-  2. `String` 包裝物件含成對代理:本批不解包、不改存放形式(主控複審裁示,wsemi 已知限制 ⑧);作為 `opt.url|db|cl` 時視同未給取預設、不拋錯(wsemi 1.9.69 起判斷函數只收原始值,W-20 裁定;與 `5`、`{}`、`''` 同一處理,`unit-wellformed` 以記錄建構引數之假 `pg.Client` 斷言實際採用預設).
+  2. `String` 包裝物件含成對代理:本批不解包、不改存放形式(主控複審裁示,wsemi 已知限制 ⑧);作為 `opt.url|db|cl` 時拒絕(wsemi 1.9.69 起判斷函數只收原始值,W-20 裁定;與 `5`、`{}`、`''` 同一處理,原為取預設,2026-12-27 依 R29 改為拋錯).
   3. 資料鍵含孤立代理者,即使值為 `undefined` 亦拒收(`chkOrmData` 走訪全部自有可列舉鍵);NUL 鍵維持既有「值非 `undefined` 才檢」,但第 66 項起改於連線前拒收(`rowErrOf`;`genInsert` 之 `colsOf` 為縱深防禦,經公開 API 不可達).
   4. 值之 NUL 不屬共用檢核,由 PostgreSQL 拒收(訊息非共用詞彙);主鍵與位址名稱之 NUL 屬共用檢核(D2、D3 延伸:name 類同拒 NUL,規格只明列孤立代理).
   5. 「兩份複本內容相同」之前提:`cloneDeep` 不執行呼叫端程式碼(自有存取器於第一次 `cloneDeep(input)` 讀一次並轉為資料屬性);若呼叫端於 `cloneDeep` 內以 Proxy trap 等執行有狀態程式碼,屬 wsemi 已知限制 ①(有狀態 getter 須由後端固定,本套件以兩份複本達成).
@@ -345,7 +345,7 @@
 ## R19 讀取即拋錯之輸入依原失敗通道拒絕(wsemi `chkReadable`);主鍵給了而無效之處置(第 557 項;S31–S43〔S38–S43 為對齊輪〕;共同規則一至四 `<主控>\dnow\20261120043625\common-rules.md`;wsemi R-READABLE-01、dspec〈輸入參數之檢測機制〉K2、K3、V17、V19、V20、§11)
 
 - **規則**:
-  1. **探針單一擁有者 = wsemi `chkReadable`**(`import chkReadable from 'wsemi/src/chkReadable.mjs'`,`WOrmPostgresql.mjs` 與 `cvFind.mjs` 各 1 次);本套件無本地探針.判斷函數(`isestr`、`isbol`、`iseobj`、`isearr`)對讀取即拋錯之值(已撤銷之 Proxy、`Symbol.toStringTag` 拋錯、陷阱拋錯、陣列 `length` 或 `[0]` 拋錯)一律回 false 而不拋錯;呼叫端給的值於判斷函數回 false **之後**才以 `chkReadable` 分辨「不可讀」與「可讀而型別不符」(有效輸入不多讀,S37).
+  1. **探針單一擁有者 = wsemi `chkReadable`**(`import chkReadable from 'wsemi/src/chkReadable.mjs'`,`WOrmPostgresql.mjs`、`cvFind.mjs`、`chkStoreOpt.mjs` 各 1 次);本套件無本地探針.判斷函數(`isestr`、`isbol`、`iseobj`、`isearr`)對讀取即拋錯之值(已撤銷之 Proxy、`Symbol.toStringTag` 拋錯、陷阱拋錯、陣列 `length` 或 `[0]` 拋錯)一律回 false 而不拋錯;呼叫端給的值於判斷函數回 false **之後**才以 `chkReadable` 分辨「不可讀」與「可讀而型別不符」(有效輸入不多讀,S37).
   2. **不可讀者走原失敗通道**(S32):寫入入口(insert、insertBulk、save、del、createTable)與 selectByPk 為 `rejectIn`(error 事件恰一次、`data` 為 `null`〔S34〕,再 reject,不連線、不寫入、不重設快取),建構為同步 throw;訊息固定詞彙 `invalid <名稱>: must be a readable value`,名稱:`data`、`sample`(createTable 之樣本)、`option`、`option.returnList`、`pk`(selectByPk 之主鍵、createTable 之 `pk` 引數)、`cl`(createTable 之表名引數)、`order`、`opt`、`opt.url|db|cl|pk|useCache`.可讀而型別不符者照既有(S33).
   3. **選項容器本身不可讀**(`option`／`opt` 為已撤銷之 Proxy 等,讀其成員即拋錯):名稱用容器名(`invalid option`、`invalid opt`),`getOpt`／`getOptVal` 於 catch 內以 `chkReadable(容器)` 區辨;成員為拋錯之存取器而容器可讀者(chkReadable 不呼叫存取器)轉**固定詞彙 `invalid option.<鍵>`／`invalid opt.<鍵>`**(第 557 項對齊輪改:原維持原錯誤文字;依規則四.2 之 07:0x 更正,本套件拒絕呼叫端輸入時訊息一律固定詞彙,不轉出呼叫端物件拋出之文字),insert/save 之該讀取在 `rejectIn` 通道內(error 事件恰一次、`data` 為 `null`;原 `get(option, …)` 在 try 外,option 為已撤銷 Proxy 時 reject 而無 error 事件).`rejectIn` 之 err 恆為 `ownErr`(固定詞彙),不再經 `diag.err`.
   4. **資料容器之探針** `isUnreadableData(data)`(`iseobj`、`isearr` 皆回 false 之後):`chkReadable(data, { elements: 'first' })`(標籤、陣列長度與 `[0]`),標籤為 `[object Object]` 才另加 `{ ownKeys: true }`(型別陣列、Buffer 不列舉全部索引),長度為 1 之陣列另於 try 自讀 `[0]`(存取器);**整個探針包在 try,探針自身之拋錯(有狀態之 `Symbol.toStringTag` 存取器於第 n 次讀取才拋)視為不可讀**.`order` 同形:`isUnreadableOrder`(`cvFind.mjs`,於檢核失敗後探,包 try),不可讀為 `invalid order: must be a readable value`;`order` 之判斷函數自第 789 項起為 wsemi `isPlainObj`(只看原型,不讀標籤;R3).
@@ -356,7 +356,7 @@
   | # | 站點 | 值之來源 | 判準 | 測試 |
   |---|---|---|---|---|
   | 1 | 建構 `getOptVal`(`:98`)+ `chkOptReadable`(`:113`) | opt 容器 | **已套**(容器不可讀 `invalid opt`;成員存取器 `invalid opt.<名>`,第 557 項對齊輪) | `unit-readable-probe` 〈constructor〉;`unit-readable-align` A1、A2 |
-  | 2 | 建構 `url`、`db`、`cl`、`useCache`、`pkName`(`:116`、`:126`、`:136`、`:146`、`:154`) | opt 成員 | **已套**(`invalid opt.<名>`;可讀而型別不符用預設) | 同上(5 成員 × 2 不可讀夾具;6 種型別不符 × 5 成員) |
+  | 2 | 建構 `url`、`db`、`cl`、`useCache`、`pkName`(`:116`、`:126`、`:136`、`:146`、`:154`) | opt 成員 | **已套**(`invalid opt.<名>`;可讀而型別不符者,`useCache`、`pkName` 用預設,`url`、`db`、`cl` 依 R29 拒絕) | 同上(5 成員 × 2 不可讀夾具;型別不符 × 5 成員) |
   | 3 | `idReasonOf` 之 `isnum(pkv)`(`:177`) | `typeof pkv === 'number'` 已確認之原始值 | 不適用(內部) | — |
   | 4 | `getValueType` 之 `isstr/isnum/isint/isbol`(`:315-322`) | createTable 樣本之**成員值**,只作型別推定,不讀成員 | 不適用(邊界:不可讀成員得 JSONB 欄,測試釘住) | `unit-readable-probe` 〈boundary: a sample member〉 |
   | 5 | `genSqlForCreateTable` 之 `iseobj(obj)`(`:347`) | createTable 已檢核之 obj | 不適用(重複檢核之縱深) | — |
@@ -374,7 +374,7 @@
   | 17 | `cloneInput`(`:545`)+ insert(`:1236`)、insertBulk(`:1374`)、save(`:1509`)、del(`:1959`)之複製,及第 2 份檢核複本(`checkData` `:275`、save 逐筆 `:1538`)(第 557 項對齊輪,A3) | 呼叫端 data 之巢狀值 | **已套**(`invalid data`,`rejectIn`/`emitError`;不分辨拋出原因;第 2 份複本於呼叫堆疊較深處複製仍可能拋錯,同樣轉換) | `unit-readable-align` A3(16 形狀 × 4 入口);`unit-diagerr` F5;`unit-pk-given` 〈an id inside the data…〉;`api-write-safety` 〈S5〉〈R19〉 |
 
 - **盤點指令**(可重跑;判準括號內為預期):
-  - `rg -n "chkReadable\(" src` (`WOrmPostgresql.mjs` 9 處程式碼、`cvFind.mjs` 2 處;`unit-readable-probe` 〈site inventory〉鎖定);`rg -n "^import chkReadable" src` (各 1)
+  - `rg -n "chkReadable\(" src` (`WOrmPostgresql.mjs` 9 處程式碼、`cvFind.mjs` 2 處、`chkStoreOpt.mjs` 1 處〔R29〕;`unit-readable-probe` 〈site inventory〉鎖定);`rg -n "^import chkReadable" src` (各 1)
   - `rg -n "probeReadable|assertReadable" src` (空)
   - `rg -n "return rejectIn\(" src/WOrmPostgresql.mjs` (11:insert 3〔option、data、複製〕、insertBulk 2、save 3、del 2、selectByPk 1)
   - `rg -n "cloneData\(|data = cloneInput\(|cloneDeep\(" src/WOrmPostgresql.mjs` (`return cloneData(data)` 1〔cloneInput 本體〕、快取之存與取 2、`data = cloneInput(data)` 4;`cloneDeep(` 於程式碼只有 `emitChange` 之 `cloneDeep(res)` 1,註解不計)
@@ -551,6 +551,31 @@
 - 盤點:`rg -n "bytesToBuffer\(|blobColOf\(|needTypes\b|unfitOf\(|jsonArrays\(" src`(定義各 1 於 `cvWrite.mjs`;使用:`bytesToBuffer` 2、`blobColOf` 1、`needTypes` 1、`unfitOf` 2、`jsonArrays` 3).S75、S76 之站點為 `insertBatches`(`insert`、`insertBulk` 共用)與 `save` 逐筆取得 `fields` 之後各 1;命中 15 行 = 匯入 1 + 使用 9 + 定義 5.新增以綁定參數寫入資料值之路徑須經同組函數.`rg -n "cloneRow\(v\)" src/WOrmPostgresql.mjs`(7 處:`save` 5、`del` 2)且 `rg -n "\[cloneDeep\(v\)\]" src`(空);`rg -n "isLongName\b" src`(7 行:`buildSql.mjs` 定義 1、使用 1;`cvWrite.mjs` 匯入 1、使用 1;`WOrmPostgresql.mjs` 匯入 1、使用 1、註解 1).
 - 測試:`unit-rowinput`(六個 describe,含 S77 之欄名、S78 之 63 與 64 位元組〔含多位元組字元〕、S79、S80 之複本,後者另以子行程造出打包後之條件;假驅動:綁定值、語句數、事件、批次重做)、`unit-cvwrite`(`isSameStored` 判定表)、`api-write-safety`〈bytes, Blob, and arrays in JSON columns〉(20 種位元組 × 6 條寫入路徑,8 種陣列 × 6 條,domain、schema、不可序列化者;S75 之 15 種型別(含 domain)× 12 種位元組值,S76,S78 以真資料表驗他欄不被寫入,文字類與 `UUID` 照原行為者).
 - 已知限制:①(已解除,見 S80);②以 `instanceof` 判定,他 realm(如 `vm`)之 `ArrayBuffer` 不轉換(以內部槽判定者對每一欄值耗時數微秒,大批寫入時逾其餘檢核之總和);③S75 只及於數值、日期、時間、布林型別:`INET`、`CIDR`、`MACADDR`、`POINT`、`BIT`、`VARBIT`、`PG_LSN`、範圍與陣列型別收到長度恰合內部格式之位元組值者,仍存成其所解讀之值(實測:6 個位元組於 `MACADDR`、16 個於 `POINT`、8 個於 `PG_LSN`);④物件、數字、布林、日期於 `BYTEA` 欄存其文字之位元組(驅動之行為,未改).
+
+## R29 決定儲存位置之設定給了而無效者,建構時拒絕,不改用預設;名稱依字面使用(2026-12-27;S81–S88;統一規格 T14)
+
+- 狀態:已套(2026-12-27,ob1681、修正輪 ob1681b 與收尾輪 pg3,第 1681 項;晚於 1.0.111).
+- 成因:`opt.url`、`opt.db`、`opt.cl` 給了而不是有內容之字串(數字、`URL` 物件、設成空字串之環境變數),或 `opt` 本身不是物件時,原忽略而用預設,資料寫進預設之資料庫與資料表而沒有任何提示.
+- S81 `opt.url`、`opt.db`、`opt.cl` 為 `undefined`、`null` 者為未給,取預設;給了而不是有內容之字串者(含空字串、數字、包裝物件、物件、陣列、函數)建構時同步拋 `invalid opt.<鍵>: must be a non-empty string`.只有空白之字串為有內容:`opt.db`、`opt.cl` 照收,`opt.url` 依 S87 拒絕.
+- S82 `opt` 為 `undefined`、`null` 者取全部預設;給了而不是物件者拋 `invalid opt: must be an object`.類別實例、無原型物件、模組命名空間、自訂標籤之物件與 `Proxy` 照收,繼承之鍵照讀;陣列、函數、`Map`、`Date`、包裝物件等內建型別不收.
+- S83 先於建立 `pg.Client` 與任何連線;訊息為固定詞彙,不回顯輸入值.每鍵只讀一次,檢核之值即使用之值.不可讀者(R19)、含 NUL 或孤立代理者(R17,二者皆有時報 NUL)之訊息不變;三鍵依 url、db、cl 之序檢核,先於 `pk`.
+- S84 以點結尾之規則(T14〈不同之名稱不得落到同一處〉)不套:三鍵為連線字串、資料庫名與資料表名,不組成檔案路徑.其他鍵(`pk`、`useCache`、逾時二項、`logDetail`、`funLog`)之處置不變.
+- S85 `opt.db` 一律依字面使用:所連之資料庫名稱與所給者逐字相同,主機、埠、使用者、密碼與其餘連線參數不因名稱而異.`opt.db` 只為名稱,連線參數寫於 `opt.url`.
+  - 連線設定只由 `src/genPgConn.mjs` 組出,src 與測試(`test/tools/pgContainer.mjs` 之 `newPgClient`)不得另行組連線字串.`opt.url` 之各項由驅動解析,資料庫名稱置於主機之後、參數之前;只含英數、底線、連字號之名稱照寫,其餘名稱以固定之 `x` 佔位.兩者皆於連線之前把 Client 之資料庫名稱設為所給者(`setDb`),故不受參數內之 `database`、`db`、`dbname` 影響.
+  - 不以百分比編碼後逕接代之:驅動解碼路徑時不還原 `; / ? : @ & = + $ , #` 之編碼,`.` 與 `..` 另被當成路徑段落,得不到逐字相同.
+- S86 名稱之長度上限:`opt.db`,與 `opt.cl` 所含之每一段名稱,逾 63 位元組(UTF-8,`isLongName`)者建構時拋 `invalid opt.<鍵>: must not be longer than 63 bytes`,先於任何連線——PostgreSQL 截短逾長之名稱而不報錯,前 63 位元組相同之兩個名稱為同一處.恰 63 位元組者照收.分段同 `quoteTable`(`buildSql.mjs` 之 `tableNames`):未含雙引號者以 `.` 分段;含雙引號者取各雙引號識別字之名稱(成對之雙引號為一個字元,其內之 `.` 不分段)與其外之各段.
+- S87 `opt.url` 之形式、參數與路徑(`src/genPgConn.mjs` 之 `chkUrl`、`genPgConn`;主控裁定):
+  - 驅動認不出主機之寫法——未以 `scheme:` 開頭者(`h:5432`、`h`、`帳號:密碼@h:5432`、`h?host=…`),與其前有空白者——建構時拋 `invalid opt.url: must start with a scheme such as postgresql://`,先於 `opt.db` 之檢核:驅動會改連預設之主機(`localhost` 等).開頭與結尾之換行、定位字元驅動不計,照收;只有 `?` 參數者照收.
+  - 主機、埠之後可接 `?` 與連線參數,照所給之文字交給驅動.
+  - 主機之後另有路徑者(`/foo`、`/foo/`、`//`、`/.` 等,含與 `opt.db` 相同者,含 `postgresql:/foo`)建構時拋 `invalid opt.url: must not contain a database name, use opt.db`,先於 `opt.db` 之檢核;只有一個 `/` 者視同沒有.密碼含未編碼之 `/` 者同此.
+  - `#` 與其後之文字由驅動捨棄,照收.密碼含未編碼之 `#`、`?` 者驅動認不出所指之主機(改前即然),須百分比編碼.
+  - Unix socket 之寫法(`/資料夾`、`/資料夾 名稱`、`socket:/資料夾?db=…`)原樣交給驅動,資料庫為 `opt.db`;`postgresql://%2F資料夾`、`?host=/資料夾` 同一般寫法.
+  - 只以一個正則分出[前段][路徑][其後]三段,界線同驅動所用之 WHATWG URL;各段之內容(帳密、主機、參數)不自行解析.`pg-connection-string` 未列於 `package.json`,`pg` 內部之 `connection-parameters` 不屬公開介面且會讀憑證檔,故不於建構時取用.
+- S88 `createTable` 之表名(`src/cvWrite.mjs` 之 `cvTable`):任一段名稱逾 63 位元組者,不論是否以雙引號書寫,以 `invalid createTable: invalid table name` 拒絕,不連線;分段與計法同 S86(`tableNames`、`isLongName`).收表名之公開入口只有 `opt.cl`(S86)與 `createTable(cl)`(本條);其餘函數只用 `opt.cl`.
+- 單一擁有者:`src/chkStoreOpt.mjs` 之 `chkOpt`、`getLoc`,與測試案例表 `test/tools/storeOptCases.mjs` 於 w-orm-lmdb、w-orm-level、w-orm-lowdb、w-orm-mongodb、w-orm-postgresql、w-orm-reladb 檔名與內容相同,改其一須各套件同步.本套件經建構內之 `getName` 使用:先以 `chkOrmStr` 檢核良構,再交 `getLoc`,其第 4 引數為該設定自己之檢核(url 為 S87 之形式與路徑,`chkUrl`,db、cl 為 S86 之長度),以點結尾之檢核不作用.
+- 盤點:①`rg -n "chkOpt\(|getLoc\(" src/WOrmPostgresql.mjs`(`chkOpt(` 1 處,先於各鍵之讀取;`getLoc(` 1 處,在 `getName` 內);②`rg -n "getName\(" src/WOrmPostgresql.mjs`(url、db、cl 共 3);③共用之二檔與他套件以 `sha1sum` 比對相同;④`rg -n "new (pg\.|Pg)Client\(|connectionString" src test --glob "*.mjs"`:以 `url` 與 `db` 組連線字串者只有 `src/genPgConn.mjs` 一處;⑤`rg -n "isLongName|tableNames" src`:定義於 `buildSql.mjs`,使用者為 `buildSql.mjs`(欄名)、`WOrmPostgresql.mjs`(db、cl、資料鍵)與 `cvWrite.mjs`(`cvTable`).
+- 測試:`unit-storeopt`(118 案:三鍵 × 無效值 15 種、`opt` 35 種、未給、照收之 `opt` 形式、名稱 24 種、每鍵讀取次數、多鍵次序;每一拒絕案同時斷言沒有建立驅動之 Client、沒有連線),修前紅 80 案,其餘 38 案為前後皆綠之對照;站點計數於 `unit-readable-probe`.S85–S88 於 `unit-dbname`(478 案:名稱 45 種 × 密碼 3 種以真驅動連到本機假伺服器,核對伺服器所收之啟動參數;名稱 45 種 × 位址 4 種核對驅動之連線設定;帳密 5 種 × 埠之後之寫法 9 種 × 名稱 10 種核對伺服器所收之資料庫與 `application_name`;路徑 15 種 × 前段 9 種 × `opt.db` 4 種之拒絕;socket 13 種;沒有主機與前後換行者 12 種;驅動認不出主機者 21 種 × `opt.db` 5 種之拒絕;長度之邊界;`PGSSLMODE` 與 `sslmode` 使驅動先要求 TLS),另於 `api-wellformed`〈opt.db is used literally …〉以真 PostgreSQL 建立 10 個特殊名稱之資料庫並讀寫,其中 2 個另以帶參數、`/` 加參數、`/` 之 `opt.url` 核對 `current_database()` 與 `application_name`.
+- 已知限制:①`opt.cl` 以 `U&"…"` 書寫者不計長度.②`opt.cl` 之其他限制見 R9.
 
 ## 案例表閘門最終結果(第 3 次執行 v10:定稿實作 vs HEAD `8133f58`;工具 `tmp/cases/gate.mjs v10`;歷程 v8 → v9〔wsemi 組加註 `schema` 旗標重跑〕→ v10〔外審 sol 後 `src/emitKnex.mjs`、`buildSql.mjs`、`WOrmPostgresql.mjs` 有改,整表重跑;runner 加整表全欄快照 `unchangedFull`、預言機改在 select 之前取得;歸類器 patch 4〕)
 
@@ -769,6 +794,14 @@
   - B82 `BYTEA` 欄之陣列失敗(原存成 PostgreSQL 陣列文字之位元組)(R28 S76).
   - B83 逾 63 位元組之資料鍵失敗(原由伺服器截短,有同名之欄者靜默寫入該欄,無者以欄不存在拒絕)(R28 S78).
   - B84 S73、S75、S76 之訊息由 `[data[<k>]]` 改為 `[data[<k>].<欄>]`(1.0.110 只有 S73 已發布)(R28 S77).
+- 2026-12-27(第 1681 項,ob1681;晚於 1.0.111;統一規格 T14):
+  - B85 `opt.url`、`opt.db`、`opt.cl` 給了而不是有內容之字串者,建構拋錯(原忽略而用預設)(R29 S81).
+  - B86 `opt` 給了而不是物件者(字串、數字、陣列、函數、`Map` 等),建構拋錯(原忽略而全部用預設)(R29 S82).
+  - B87 `opt.db` 一律依字面使用,只為名稱;連線參數寫於 `opt.url`,資料庫不因之而異(R29 S85、S87).
+  - B88 `opt.db`,與 `opt.cl` 之任一段名稱逾 63 位元組者,建構拋錯(原由伺服器截短)(R29 S86).
+  - B89 `opt.url` 於主機之後另有路徑者,建構拋錯(原照收而所用之資料庫不是 `opt.db` 所給者)(R29 S87).
+  - B90 `createTable` 之表名以雙引號書寫而任一段逾 63 位元組者拒絕(原由伺服器截短)(R29 S88).
+  - B91 `opt.url` 未以 `scheme:` 開頭或其前有空白者,建構拋錯(原照收而驅動改連預設之主機)(R29 S87).
 - 不變:`{}`/未給 find 為全部、`$in:[]` 恆假、受支援運算子(`$ne $gt $gte $lt $lte $in $nin` 與欄位等值、`$and`、`$or`)之 SQL 與 values(以 1500 筆隨機白名單 find 差分驗證:HEAD 與現行 mongo-sql 輸入之 SQL/values 逐字相同、命中集合相同,僅限不含 B33/B36 轉譯類者)、Date(`opt.nin` 表名守門為 mongo-sql 時代之性質,第 58 項後已移除,`$nin` 於含 `$` 之表名亦可用,C8).
 
 ## 〔delAll 與 find 之頂層語意〕(主控 2026-10-16 依使用者裁示寫入;全系列規格)

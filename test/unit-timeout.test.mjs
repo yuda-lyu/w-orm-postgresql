@@ -82,9 +82,12 @@ Object.assign(CASES, {
     'stmt createTable': [{ mk: hangAt(/^create/i) }, OPS.createTable],
     'stmt select': [{ mk: hangAt(/^select/i) }, OPS.select],
     'stmt selectByPk': [{ mk: hangAt(/^select/i) }, OPS.selectByPk],
-    'longer in url': [{ mk: hangAt(/^insert/i), ex: { db: 'app?statement_timeout=77000' } }, OPS.insert],
+    'longer in url': [{ mk: hangAt(/^insert/i), query: 'statement_timeout=77000' }, OPS.insert],
     'server first': [{ pw: 'pw12345678', act: (sql) => (/^insert/i.test(sql) ? { delay: LIMIT + 100, err: { code: '57014', msg: 'canceling statement due to statement timeout' } } : okAct(sql)) }, OPS.insert],
 })
+
+//withQuery, 令連線網址帶連線參數query
+let withQuery = (url, query) => (query === undefined ? url : `${url}?${query}`)
 
 //runCase, 執行一案並記錄: out(結果、error事件)、changes、logs(診斷)、ms、sqls(伺服器所收語句)、startup、terminates、本端socket是否已銷毀、伺服器端連線是否已關
 //密碼刻意為timeout: 本套件之逾時訊息若誤經遮罩即被挖空(T8); 伺服器自身之訊息(外來值)本應遮罩, 該案另給一般密碼
@@ -94,7 +97,7 @@ let runCase = async ([srv, run]) => {
         let logs = []
         let changes = []
         //連線上限只在連線無回應之案給短值: 各案同時起連線, 機器忙碌時握手本身即可能逾300毫秒, 其餘各案會被誤判為連線逾時
-        let { w, clients } = buildReal(s.urlOf(srv.pw || 'timeout'), { connectTimeoutMs: srv.start === 'hang' ? LIMIT : GUARD, queryTimeoutMs: LIMIT, funLog: (...a) => logs.push(a), ...srv.ex })
+        let { w, clients } = buildReal(withQuery(s.urlOf(srv.pw || 'timeout'), srv.query), { connectTimeoutMs: srv.start === 'hang' ? LIMIT : GUARD, queryTimeoutMs: LIMIT, funLog: (...a) => logs.push(a) })
         w.on('change', (m, d, r) => changes.push([m, r]))
         let t0 = Date.now()
         let timer = null
@@ -366,24 +369,24 @@ describe('R24 a database that does not answer: every call settles within its lim
 
 describe('R24 T9 connecting fails and the server keeps the connection open: this package cuts it (real driver, scripted server)', function() {
 
-    //KINDS, [假伺服器收到啟動封包後之行為, 連線網址之密碼(null為不帶), opt.db, 期望之訊息, 期望之code]; TLS一類之假伺服器對SSLRequest回N
+    //KINDS, [假伺服器收到啟動封包後之行為, 連線網址之密碼(null為不帶), 連線參數, 期望之訊息, 期望之code]; TLS一類之假伺服器對SSLRequest回N
     let KINDS = {
-        'the login is refused': ['error', 'pw12345678', 'app', 'password authentication failed for user "fakeuser"', '28P01'],
-        'no password although the server asks for one': ['scram', null, 'app', 'SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string', undefined],
-        'the signature of the server does not match': ['scram', 'pw12345678', 'app', 'SASL: SCRAM-SERVER-FINAL-MESSAGE: server signature does not match', undefined],
-        'the login method is not supported': ['mechanism', 'pw12345678', 'app', 'SASL: Only mechanism(s) SCRAM-SHA-256 are supported', undefined],
-        'the server does not support TLS': ['ok', 'pw12345678', 'app?ssl=true', 'The server does not support SSL connections', undefined],
+        'the login is refused': ['error', 'pw12345678', undefined, 'password authentication failed for user "fakeuser"', '28P01'],
+        'no password although the server asks for one': ['scram', null, undefined, 'SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string', undefined],
+        'the signature of the server does not match': ['scram', 'pw12345678', undefined, 'SASL: SCRAM-SERVER-FINAL-MESSAGE: server signature does not match', undefined],
+        'the login method is not supported': ['mechanism', 'pw12345678', undefined, 'SASL: Only mechanism(s) SCRAM-SHA-256 are supported', undefined],
+        'the server does not support TLS': ['ok', 'pw12345678', 'ssl=true', 'The server does not support SSL connections', undefined],
     }
     let N = 20
     let urlOf = (s, pw) => (pw === null ? `postgres://fakeuser@127.0.0.1:${s.port}` : s.urlOf(pw))
 
     //one, 執行一次; destroyed於呼叫落定之當下量得, 伺服器端於其後確認連線已關
-    let one = async ([start, pw, db], run) => {
+    let one = async ([start, pw, query], run) => {
         let s = await startFakePg({ start })
         try {
             let logs = []
             let changes = []
-            let { w, clients } = buildReal(urlOf(s, pw), { db, connectTimeoutMs: GUARD, funLog: (...a) => logs.push(a) })
+            let { w, clients } = buildReal(withQuery(urlOf(s, pw), query), { connectTimeoutMs: GUARD, funLog: (...a) => logs.push(a) })
             w.on('change', (m) => changes.push(m))
             let out = await runOp(w, run)
             let destroyed = clients.map((c) => c.connection.stream.destroyed)
@@ -397,10 +400,10 @@ describe('R24 T9 connecting fails and the server keeps the connection open: this
 
     //many, 同一實例依序執行N次: left為每次落定當下本端尚未銷毀之socket數, peak為伺服器端曾同時開著之最多連線數
     //(每次先等伺服器端確認已關才起下一次, 令peak不受兩端先後影響; 未關者只等一次, 其後不再等)
-    let many = async ([start, pw, db]) => {
+    let many = async ([start, pw, query]) => {
         let s = await startFakePg({ start })
         try {
-            let { w, clients } = buildReal(urlOf(s, pw), { db, connectTimeoutMs: GUARD, funLog: () => {} })
+            let { w, clients } = buildReal(withQuery(urlOf(s, pw), query), { connectTimeoutMs: GUARD, funLog: () => {} })
             let rs = []
             let left = []
             let closed = true
@@ -440,7 +443,7 @@ describe('R24 T9 connecting fails and the server keeps the connection open: this
                 M[k] = r
             }),
         ])
-        jobs.push(runChild('connFailScenario.mjs', ks.map(([start]) => ({ start, end: 'hang' })), (ss) => [JSON.stringify(ss.map((s, i) => ({ url: urlOf(s, ks[i][1]), db: ks[i][2] })))]).then((r) => {
+        jobs.push(runChild('connFailScenario.mjs', ks.map(([start]) => ({ start, end: 'hang' })), (ss) => [JSON.stringify(ss.map((s, i) => ({ url: withQuery(urlOf(s, ks[i][1]), ks[i][2]), db: 'app' })))]).then((r) => {
             child = r
         }))
         await Promise.all(jobs)
@@ -618,7 +621,7 @@ describe('R24 opt.connectTimeoutMs and opt.queryTimeoutMs', function() {
     it('a statement_timeout written in the connection string wins over opt.queryTimeoutMs on the server (behaviour of the driver, documented)', async function() {
         let s = await startFakePg()
         try {
-            let { w } = buildReal(s.urlOf(), { db: 'app?statement_timeout=77', queryTimeoutMs: 900 })
+            let { w } = buildReal(withQuery(s.urlOf(), 'statement_timeout=77'), { queryTimeoutMs: 900 })
             await w.select()
             assert.equal(s.startups[0].statement_timeout, '77')
         }

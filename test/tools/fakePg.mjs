@@ -3,6 +3,7 @@
 //WOrmPostgresql於建構時讀取pg.Client(let PgClient = pg.Client), 故須於建構期間暫時換入假類別, 建構後即還原
 import { EventEmitter } from 'events'
 import pg from 'pg'
+import ConnectionParameters from 'pg/lib/connection-parameters.js'
 import WOrm from '../../src/WOrmPostgresql.mjs'
 
 
@@ -35,9 +36,16 @@ export let fakeOf = (s = {}) => {
             super()
             calls.push('new')
             instances.push(this)
+            this.cfg = cfg
             if (s.nw) {
                 throw s.nw()
             }
+        }
+
+        //connectionParameters, 同真驅動由設定解析而得, 用到時才解析
+        get connectionParameters() {
+            this.params = this.params || new ConnectionParameters(this.cfg)
+            return this.params
         }
 
         //die, 無'error'監聽者時EventEmitter之emit('error')同步拋出(真驅動為未捕捉例外), 此處記錄後吞下以免污染mocha

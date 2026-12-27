@@ -513,8 +513,8 @@ describe('diaglog', function() {
             }
         })
 
-        it('畸形網址(密碼含@後接未編碼/): pg把密碼片段當主機名而出現在後端錯誤訊息, 對外之reject與error事件已遮罩(PG-R3); 訂閱函數轉拋該訊息時, 預設與logDetail輸出皆不含該片段(外審 A-3)', async function() {
-            let url = 'postgresql://tuser:p@S3cretHostPw.invalid/rest@127.0.0.1:1'
+        it('畸形網址(密碼含@後接未編碼#): pg把密碼片段當主機名而出現在後端錯誤訊息, 對外之reject與error事件已遮罩(PG-R3); 訂閱函數轉拋該訊息時, 預設與logDetail輸出皆不含該片段(外審 A-3)', async function() {
+            let url = 'postgresql://tuser:p@S3cretHostPw.invalid#rest@127.0.0.1:1'
             for (let ex of [{}, { logDetail: true }]) {
                 let w = WOrm({ url, db: 'worm', cl: 'tconn', pk: 'id', ...ex })
                 w.on('error', (m, d, msg) => {
@@ -589,8 +589,8 @@ describe('diaglog', function() {
             await admin.query('DROP TABLE IF EXISTS "password"')
         })
 
-        it('PG-R3 畸形網址(密碼含@後接未編碼/): 驅動之getaddrinfo錯誤回顯密碼片段, 8個操作之reject與error事件皆為「getaddrinfo ENOTFOUND ***」, code與hostname之非秘密部分保留', async function() {
-            let url = 'postgresql://alice_u:p@w0rdXYZfrag.invalid/tail@127.0.0.1:1' //.invalid: 保證無法解析, 解析失敗為即時(不等DNS逾時)
+        it('PG-R3 畸形網址(密碼含@後接未編碼?): 驅動之getaddrinfo錯誤回顯密碼片段, 8個操作之reject與error事件皆為「getaddrinfo ENOTFOUND ***」, code與hostname之非秘密部分保留', async function() {
+            let url = 'postgresql://alice_u:p@w0rdXYZfrag.invalid?tail@127.0.0.1:1' //.invalid: 保證無法解析, 解析失敗為即時(不等DNS逾時)
             for (let [name, run] of opsOf('tr3')) {
                 let r = await go(WOrm({ url, db: 'worm', cl: 'tr3', pk: 'id' }), run)
                 assert.ok(r.rej instanceof Error, name)

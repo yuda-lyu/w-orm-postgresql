@@ -3,7 +3,7 @@ import assert from 'assert'
 import pg from 'pg'
 import WOrm from '../src/WOrmPostgresql.mjs'
 import { cvFind, cvOrder, cvKey } from '../src/cvFind.mjs'
-import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
+import { startPg, stopPg, connectPg, newPgClient } from './tools/pgContainer.mjs'
 
 
 //寫入路徑與主鍵類函數之輸入安全測試. 真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫.
@@ -1724,7 +1724,7 @@ describe('write: a statement that waits longer than opt.queryTimeoutMs is cancel
             let url = ct.url.replace(/\/\/[^@]+@/, '//rlimit:plimit@')
             let read = async (opt) => (await WOrm({ url, db: ct.db, cl: 'vlimit', pk: 'v', ...opt }).select())[0].v
             //對照: 不帶連線參數者為角色之設定
-            let c = new pg.Client({ connectionString: `${url}/${ct.db}` })
+            let c = newPgClient(url, ct.db)
             await c.connect()
             try {
                 assert.strictEqual((await c.query('SELECT v FROM vlimit')).rows[0].v, '7s')
@@ -1734,7 +1734,7 @@ describe('write: a statement that waits longer than opt.queryTimeoutMs is cancel
             }
             assert.strictEqual(await read({}), '5min')
             assert.strictEqual(await read({ queryTimeoutMs: 900 }), '900ms')
-            assert.strictEqual(await read({ queryTimeoutMs: 900, db: `${ct.db}?statement_timeout=77000` }), '77s')
+            assert.strictEqual(await read({ queryTimeoutMs: 900, url: `${url}?statement_timeout=77000` }), '77s')
         }
         finally {
             await admin.query('DROP VIEW IF EXISTS vlimit')

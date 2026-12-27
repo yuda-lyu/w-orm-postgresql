@@ -2,7 +2,7 @@
 //以真PostgreSQL之判定為準: oracle對每格先以[逐筆單列INSERT ... ON CONFLICT DO NOTHING]取得資料庫對各輸入之實際判定(rowCount 1為該輸入真的插入,
 //0為已存在或同批先前已插入), 於交易內執行後ROLLBACK(只取判定, 不留下資料); 與被測WOrmPostgresql.insert(returnList:true)之逐筆結果比對.
 //oracle不經被測碼之任何主鍵正規化, 亦不以JS模擬PG之型別轉換, 故修前與修後之被測碼可用同一份oracle量測
-import pg from 'pg'
+import { newPgClient } from './pgContainer.mjs'
 
 
 //D, 真Date(輸入寫法之一種)
@@ -322,7 +322,7 @@ export let ensureExt = async (client, name) => {
 
 //newClient, 直連容器之pg.Client
 export let newClient = async (info) => {
-    let c = new pg.Client({ connectionString: `${info.url}/${info.db}` })
+    let c = newPgClient(info.url, info.db)
     await c.connect()
     return c
 }
