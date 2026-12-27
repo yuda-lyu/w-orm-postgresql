@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#blobColOf">blobColOf</a></li><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isLongName">isLongName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#needTypes">needTypes</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li><li><a href="global.html#unfitOf">unfitOf</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#blobColOf">blobColOf</a></li><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#chkUrl">chkUrl</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genPgConn">genPgConn</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isLongName">isLongName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#needTypes">needTypes</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li><li><a href="global.html#tableNames">tableNames</a></li><li><a href="global.html#unfitOf">unfitOf</a></li></ul>
     
 </nav>
 
@@ -122,6 +122,75 @@
 
     
         <h3 class="subsection-title">Members</h3>
+
+        
+            
+<h4 class="name" id="chkUrl"><span class="type-signature"></span>chkUrl<span class="type-signature"></span></h4>
+
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>檢核連線位址(R29): 須為驅動認得出主機之寫法, 且主機、埠之後不得帶有路徑(只有一個/者視同沒有)</p>
+<p>認不出主機者(如h:5432, 驅動視h為scheme)驅動改連預設之主機; 路徑則被驅動當成資料庫名稱, 而資料庫名稱只由opt.db給. 兩者不論內容一律不收</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="genPgConn.mjs.html">genPgConn.mjs</a>, <a href="genPgConn.mjs.html#line22">line 22</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+<div class="description usertext">
+    <p>檢核連線位址(R29): 須為驅動認得出主機之寫法, 且主機、埠之後不得帶有路徑(只有一個/者視同沒有)</p>
+<p>認不出主機者(如h:5432, 驅動視h為scheme)驅動改連預設之主機; 路徑則被驅動當成資料庫名稱, 而資料庫名稱只由opt.db給. 兩者不論內容一律不收</p>
+</div>
+
+
+
+
+
+
+
 
         
             
@@ -601,6 +670,75 @@
 
 
         
+            
+<h4 class="name" id="tableNames"><span class="type-signature"></span>tableNames<span class="type-signature"></span></h4>
+
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>取表名所含之各段名稱(去引號, 供檢核長度), 分段同quoteTable: 未含雙引號者以.分段; 含雙引號者取各雙引號識別字之名稱(成對之雙引號還原為一個)與其外之各段</p>
+<p>以U&amp;&quot;...&quot;書寫者之名稱為跳脫碼, 不於此還原, 回傳空字串</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="buildSql.mjs.html">buildSql.mjs</a>, <a href="buildSql.mjs.html#line126">line 126</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+<div class="description usertext">
+    <p>取表名所含之各段名稱(去引號, 供檢核長度), 分段同quoteTable: 未含雙引號者以.分段; 含雙引號者取各雙引號識別字之名稱(成對之雙引號還原為一個)與其外之各段</p>
+<p>以U&amp;&quot;...&quot;書寫者之名稱為跳脫碼, 不於此還原, 回傳空字串</p>
+</div>
+
+
+
+
+
+
+
+
+        
     
 
     
@@ -789,7 +927,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="buildSql.mjs.html">buildSql.mjs</a>, <a href="buildSql.mjs.html#line400">line 400</a>
+        <a href="buildSql.mjs.html">buildSql.mjs</a>, <a href="buildSql.mjs.html#line423">line 423</a>
     </li></ul></dd>
     
 
@@ -974,7 +1112,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="buildSql.mjs.html">buildSql.mjs</a>, <a href="buildSql.mjs.html#line384">line 384</a>
+        <a href="buildSql.mjs.html">buildSql.mjs</a>, <a href="buildSql.mjs.html#line407">line 407</a>
     </li></ul></dd>
     
 
@@ -2275,12 +2413,12 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>檢核並引用createTable之表名</p>
-<p>兩種形式擇一: ①未含雙引號者, 以.分隔之每一段須為識別字形(reBareSeg, 至多63 bytes), 即一般名稱或schema.table
+<p>兩種形式擇一: ①未含雙引號者, 以.分隔之每一段須為識別字形(reBareSeg), 即一般名稱或schema.table
 (含空白、連字號、分號、關鍵字等者一律拒絕, 如'IF NOT EXISTS t'不再被當成DDL片段);
 ②含雙引號者須為完整雙引號名稱(內含之雙引號成對加倍, 以.相接).
 兩者經quoteTable(與insert、save等路徑同法)引用後, 須全由雙引號識別字以.相接而成;
 否則(含未成對之雙引號、被原樣輸出之JSON取值運算子或::轉型尾巴、空片段、.*)一律拒絕.
-不接受非字串、空字串、含NUL或孤立代理字元者.</p></li></ul></dd>
+不接受非字串、空字串、含NUL或孤立代理字元者, 與任一段名稱(去引號後)逾63 bytes者(被伺服器截短而指到他表).</p></li></ul></dd>
     
 
     
@@ -3417,6 +3555,190 @@
         
 <div class="param-desc">
     <p>回傳{query,values}</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="genPgConn"><span class="type-signature"></span>genPgConn<span class="signature">(url, db)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>由連線位址與資料庫名稱組出驅動(pg)之連線設定, 為本套件組出連線設定之唯一處(R29)</p>
+<p>資料庫一律為db所給者, 依字面使用: 連線位址之各項(含參數)由驅動解析, 再由setDb設定資料庫名稱; 不可逕接於連線字串之名稱, 於其內以固定之x代之.
+不由路徑取得資料庫名稱之連線位址(reAsIs)原樣交給驅動</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="genPgConn.mjs.html">genPgConn.mjs</a>, <a href="genPgConn.mjs.html#line44">line 44</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>url</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入連線位址字串, 須合於chkUrl</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>db</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入資料庫名稱字串, 同opt.db</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳設定物件, connectionString為交給驅動建構Client之連線字串, setDb為函數, 輸入以該連線字串建構而尚未連線之Client, 設定其資料庫名稱後回傳同一Client</p>
 </div>
 
 
@@ -4798,7 +5120,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 13:54:50 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 23:05:14 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

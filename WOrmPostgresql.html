@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#blobColOf">blobColOf</a></li><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isLongName">isLongName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#needTypes">needTypes</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li><li><a href="global.html#unfitOf">unfitOf</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmPostgresql.html">WOrmPostgresql</a><ul class='methods'><li data-type='method'><a href="WOrmPostgresql.html#.createTable">createTable</a></li><li data-type='method'><a href="WOrmPostgresql.html#.del">del</a></li><li data-type='method'><a href="WOrmPostgresql.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insert">insert</a></li><li data-type='method'><a href="WOrmPostgresql.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmPostgresql.html#.save">save</a></li><li data-type='method'><a href="WOrmPostgresql.html#.select">select</a></li><li data-type='method'><a href="WOrmPostgresql.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#blobColOf">blobColOf</a></li><li><a href="global.html#buildDelete">buildDelete</a></li><li><a href="global.html#buildSelect">buildSelect</a></li><li><a href="global.html#bytesToBuffer">bytesToBuffer</a></li><li><a href="global.html#chkUrl">chkUrl</a></li><li><a href="global.html#cvColumn">cvColumn</a></li><li><a href="global.html#cvColumns">cvColumns</a></li><li><a href="global.html#cvFind">cvFind</a></li><li><a href="global.html#cvKey">cvKey</a></li><li><a href="global.html#cvOrder">cvOrder</a></li><li><a href="global.html#cvTable">cvTable</a></li><li><a href="global.html#dialectPg">dialectPg</a></li><li><a href="global.html#emitOrder">emitOrder</a></li><li><a href="global.html#emitWhere">emitWhere</a></li><li><a href="global.html#genConflict">genConflict</a></li><li><a href="global.html#genInsert">genInsert</a></li><li><a href="global.html#genPgConn">genPgConn</a></li><li><a href="global.html#genUpdate">genUpdate</a></li><li><a href="global.html#genUpsert">genUpsert</a></li><li><a href="global.html#isColumnName">isColumnName</a></li><li><a href="global.html#isLongName">isLongName</a></li><li><a href="global.html#isSameStored">isSameStored</a></li><li><a href="global.html#isSysCol">isSysCol</a></li><li><a href="global.html#jsonArrays">jsonArrays</a></li><li><a href="global.html#needTypes">needTypes</a></li><li><a href="global.html#quoteKey">quoteKey</a></li><li><a href="global.html#quoteTable">quoteTable</a></li><li><a href="global.html#splitDots">splitDots</a></li><li><a href="global.html#tableNames">tableNames</a></li><li><a href="global.html#unfitOf">unfitOf</a></li></ul>
     
 </nav>
 
@@ -85,10 +85,13 @@
 <li>主鍵值：字串不得含孤立代理字元(UTF-8送出會變為U+FFFD而指到他列)與NUL；insert、insertBulk整批reject(invalid id: &lt;原因&gt; at [data[<k>].&lt;主鍵名&gt;])，save對此類主鍵與資料之違規逐筆回ok:0與err，del逐筆回ok:0與err，selectByPk回傳null。</li>
 <li>寫入資料：字串值與鍵名(含巢狀物件、陣列元素)不得含孤立代理字元，insert、insertBulk整批reject(invalid data: &lt;原因&gt; at [data[<k>].&lt;路徑&gt;])，save該筆回ok:0；值之NUL不屬共用檢核(由PostgreSQL自身拒收)，寫入之頂層鍵含NUL或逾63位元組者另於連線之前拒收(invalid data key: &lt;原因&gt; at [data[<k>].<invalid key>])。U+FFFD與成對代理(emoji等)為良構，照常寫入。</li>
 <li>建構設定：opt.url、opt.db、opt.cl含孤立代理字元或NUL者建構即throw Error('invalid opt.&lt;名&gt;: &lt;原因&gt;')。
+決定儲存位置之設定(R29)：opt.url、opt.db、opt.cl給了而不是有內容之字串者(空字串、數字、包裝物件等)，建構即throw Error('invalid opt.&lt;名&gt;: must be a non-empty string')，opt給了而不是物件者(字串、陣列、Map、函數等)為Error('invalid opt: must be an object')，
+不改用預設，否則資料會寫進沒有人指定之資料庫；undefined與null為未給，取預設。opt.db，與opt.cl所含之每一段名稱(schema與資料表各計)，逾63位元組(UTF-8，PostgreSQL名稱之上限)者為Error('invalid opt.&lt;名&gt;: must not be longer than 63 bytes')。皆先於任何連線，不回顯輸入值。
+資料庫一律為opt.db所給者，依字面使用。opt.url於主機、埠之後可接?與連線參數(如?application_name=report)，照所給之值交給驅動；主機之後另有路徑者(只有一個/者視同沒有)，建構即throw Error('invalid opt.url: must not contain a database name, use opt.db')；未以postgresql://等開頭者(如h:5432、開頭有空白者)驅動認不出主機，建構即throw Error('invalid opt.url: must start with a scheme such as postgresql://')。
 讀取即拋錯之輸入(R19，探針由wsemi之chkReadable單一擁有)：資料容器(insert、insertBulk、save、del之data，createTable之樣本)、option與option.returnList、selectByPk之主鍵、order、createTable之cl與pk引數、建構之opt與其成員，
 若讀取即拋錯(已撤銷之Proxy、Symbol.toStringTag拋錯、ownKeys等陷阱拋錯、陣列length或[0]拋錯)，判斷函數雖回false，仍依原失敗通道拒絕而不當成[未給]或[空輸入]：
 寫入入口與selectByPk發1次error事件(data引數為null)後reject，不連線、不寫入；建構同步throw；訊息為固定詞彙invalid &lt;名稱&gt;: must be a readable value(不含原例外文字與值)。
-可讀而型別不符者照既有處理(如insert(5)回空結果、opt.url為5用預設)。
+可讀而型別不符者照既有處理(如insert(5)回空結果、opt.useCache為5用預設；opt、opt.url、opt.db、opt.cl見上方決定儲存位置之設定)。
 容器可讀而成員為拋錯之存取器(opt.&lt;鍵&gt;、option.returnList與option.autoInsert、createTable樣本之成員與陣列[0]，get陷阱只對該鍵拋錯者同)，與資料內巢狀之不可讀值(複製階段cloneDeep拋錯：id、列之成員、陣列其後之元素、欄位值為已撤銷之Proxy或拋錯之存取器，
 及原型為null之Date、過深之巢狀等無法複製者；複製處不分辨拋出原因)，亦為同一固定詞彙(invalid opt.&lt;鍵&gt;|option.&lt;鍵&gt;|sample|data: must be a readable value)與同一通道(error事件恰一次、data為null後reject，資料庫不變)，不轉出存取器或陷阱拋出之文字。
 選項容器本身不可讀者名稱為容器名(invalid opt|option)。複製之後讀取複本所拋者(如原型上之存取器)不在此列，本套件只讀自有可列舉屬性，原型上之id視為缺主鍵。error事件之data：入口階段(選項與資料之讀取、判定與複製)之拒絕為null，其後之整批拒絕(如invalid id)與逐筆失敗不變。
@@ -117,7 +120,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line89">line 89</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line94">line 94</a>
     </li></ul></dd>
     
 
@@ -226,7 +229,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p>
+            <td class="description last"><p>輸入設定物件，undefined與null為未給，給了而不是物件者建構即throw Error('invalid opt: must be an object')，預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -289,7 +292,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
                 </td>
             
 
-            <td class="description last"><p>輸入連接資料庫字串，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.url: ...'))，密碼含特殊字元(@ / ? # 等)時須百分比編碼，預設'postgresql://user:password@127.0.0.1:5432'</p></td>
+            <td class="description last"><p>輸入連接資料庫字串，undefined與null為未給，給了而不是有內容之字串者建構即throw Error('invalid opt.url: must be a non-empty string')，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.url: ...'))，形式為'postgresql://帳號:密碼@主機:埠'，其後可接?與連線參數(如?application_name=report&amp;sslmode=verify-full)，須含開頭之postgresql://(省略者建構即throw Error('invalid opt.url: must start with a scheme such as postgresql://'))，不得於主機之後另有路徑(建構即throw Error('invalid opt.url: must not contain a database name, use opt.db'))，資料庫名稱由opt.db給，密碼含特殊字元(@ / ? # 等)時須百分比編碼，預設'postgresql://user:password@127.0.0.1:5432'</p></td>
         </tr>
 
     
@@ -329,7 +332,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
                 </td>
             
 
-            <td class="description last"><p>輸入使用資料庫名稱字串，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.db: ...'))，預設'worm'</p></td>
+            <td class="description last"><p>輸入使用資料庫名稱字串，undefined與null為未給，給了而不是有內容之字串者建構即throw Error('invalid opt.db: must be a non-empty string')，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.db: ...'))，至多63位元組(逾者建構即throw Error('invalid opt.db: must not be longer than 63 bytes'))，一律依字面使用，連線參數寫於opt.url，預設'worm'</p></td>
         </tr>
 
     
@@ -369,7 +372,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
                 </td>
             
 
-            <td class="description last"><p>輸入使用資料表名稱字串，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.cl: ...')，否則UTF-8送出時會變為U+FFFD而誤中他表)，預設'test'</p></td>
+            <td class="description last"><p>輸入使用資料表名稱字串，undefined與null為未給，給了而不是有內容之字串者建構即throw Error('invalid opt.cl: must be a non-empty string')，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.cl: ...')，否則UTF-8送出時會變為U+FFFD而誤中他表)，schema與資料表名各至多63位元組(逾者建構即throw Error('invalid opt.cl: must not be longer than 63 bytes'))，預設'test'</p></td>
         </tr>
 
     
@@ -703,7 +706,7 @@ save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事�
     <dd class="tag-description"><ul class="dummy"><li><p>創建資料表
 註: pk未給時採建構時之opt.pk。因insert與save倚賴主鍵之唯一約束達成原子性，
 若給予與opt.pk不同之欄位，將建出其餘函數無法正確操作之資料表，故一般應留空或給予相同值。
-表名、主鍵名與數據物件之鍵於送出任何語句之前先檢核：鍵與pk須為識別字，表名須為一般名稱、schema.table或完整雙引號名稱，
+表名、主鍵名與數據物件之鍵於送出任何語句之前先檢核：鍵與pk須為識別字，表名須為一般名稱、schema.table或完整雙引號名稱，各段名稱至多63位元組(UTF-8，不計引號)，
 不合者以Error('invalid createTable: ...')整批reject(訊息一律為固定詞彙、不回顯值；數據物件本身不是有效物件者為invalid createTable: sample is not an effective object，無效Date為invalid createTable: invalid date value at [&lt;欄位索引&gt;])；表名與欄名一律加雙引號，故區分大小寫
 (如{userName:1}建出欄userName，與insert、save、select所用之引用一致，不折為小寫)。DDL以extended協定送出，不可堆疊第二語句。
 cl、pk引數或數據物件讀取即拋錯(已撤銷之Proxy等，含數據物件之成員為拋錯之存取器、陣列之[0]為拋錯之存取器)者：發1次error事件(data為null)後reject Error('invalid cl|pk|sample: must be a readable value')(不轉出拋出者之文字)，不連線。</p>
@@ -719,7 +722,7 @@ BIGINT欄經驅動(pg)讀回為字串(JS數值無法安全表示64位元整數)�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line951">line 951</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line940">line 940</a>
     </li></ul></dd>
     
 
@@ -979,7 +982,7 @@ data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line2156">line 2156</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line2145">line 2145</a>
     </li></ul></dd>
     
 
@@ -1163,7 +1166,7 @@ null僅可用於欄位等值、$eq、$ne。白名單外之運算子($not $nor $r
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line2359">line 2359</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line2348">line 2348</a>
     </li></ul></dd>
     
 
@@ -1376,7 +1379,7 @@ COMMIT之確認訊息於傳輸中遺失(伺服端已提交而客戶端未收到)
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1397">line 1397</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1386">line 1386</a>
     </li></ul></dd>
     
 
@@ -1674,7 +1677,7 @@ data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1555">line 1555</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1544">line 1544</a>
     </li></ul></dd>
     
 
@@ -1857,7 +1860,7 @@ data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1704">line 1704</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1693">line 1693</a>
     </li></ul></dd>
     
 
@@ -2165,7 +2168,7 @@ order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1099">line 1099</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1088">line 1088</a>
     </li></ul></dd>
     
 
@@ -2388,7 +2391,7 @@ order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1224">line 1224</a>
+        <a href="WOrmPostgresql.mjs.html">WOrmPostgresql.mjs</a>, <a href="WOrmPostgresql.mjs.html#line1213">line 1213</a>
     </li></ul></dd>
     
 
@@ -2551,7 +2554,7 @@ order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 13:54:50 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 23:05:14 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
