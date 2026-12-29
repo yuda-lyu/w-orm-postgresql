@@ -277,8 +277,8 @@ describe('A3 nested value that cannot be read, met while the data is copied', fu
         }
     })
 
-    it('the second copy (the check copy made after the first copy succeeded) is a copy step too: a prototype accessor that throws only from the (R+1)-th read of one clone is invalid data on insert, insertBulk and save', async function() {
-        //lateCtor: 原型上之constructor存取器, 第n次讀取才拋錯(cloneDeep於每份複本讀取constructor, 複本與原物件共用同一原型, 故計數跨複本累計)
+    it('the data is copied once: a prototype accessor that would throw from the (R+1)-th read of one clone is not read again, in the checks and in the write (R32)', async function() {
+        //lateCtor: 原型上之constructor存取器, 第n次讀取才拋錯(複本與原物件共用同一原型, 故計數跨複本累計)
         let lateCtor = (n) => {
             let c = 0
             let proto = {
@@ -300,11 +300,13 @@ describe('A3 nested value that cannot be read, met while the data is copied', fu
         for (let entry of ['insert', 'insertBulk', 'save']) {
             for (let n of [R + 1, R + 2]) {
                 let a = mk()
-                let r = await collectOp(a.w, (w) => w[entry](lateCtor(n).obj))
-                expectRejectIn(r, entry, UNREADABLE('data'), a.Fake)
+                let late = lateCtor(n)
+                let r = await collectOp(a.w, (w) => w[entry](late.obj))
+                assert.ok(!r.has, entry)
+                assert.strictEqual(late.reads(), R, entry)
             }
         }
-        //第1份複本即拋錯者(n <= R)同為固定詞彙
+        //複製時即拋錯者(n <= R)為固定詞彙
         for (let entry of ENTRIES) {
             let a = mk()
             let r = await collectOp(a.w, (w) => w[entry](lateCtor(1).obj))

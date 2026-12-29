@@ -242,3 +242,45 @@ describe('Y6 createTable never sends a zero-column table, even when the keys of 
         assert.ok(nRej >= 1, 'at least one read must have been turned into a rejection (the check is exercised)')
     })
 })
+
+
+describe('Y7 createTable: the primary key must be a key of the sample (R9)', function() {
+    let msg = 'invalid createTable: the primary key must be a key of the sample'
+
+    for (let [nm, pk, sample, opt] of [
+        ['pk given', 'key', { id: 1, v: 'a' }, {}],
+        ['pk of the constructor', undefined, { key: 1, v: 'a' }, {}],
+        ['the default pk', null, { id: 1 }, { pk: undefined }],
+        ['another case', 'ID', { id: 1 }, {}],
+        ['in an array', 'key', [{ id: 1 }, { key: 1 }], {}],
+        ['only on the prototype', 'id', Object.assign(Object.create({ id: 1 }), { v: 1 }), {}],
+    ]) {
+        it(`${nm}: rejected before connecting, one error event with the given sample`, async function() {
+            let F = fakeOf({})
+            let w = build(F, opt)
+            let got = []
+            w.on('error', (m, d, e) => got.push([m, d === sample, e]))
+            let r = await runOp(w, (w) => w.createTable('tdiag', pk, sample))
+            assert.strictEqual(r.has, true)
+            assert.ok(r.rej instanceof Error)
+            assert.strictEqual(r.rej.message, msg)
+            assert.deepStrictEqual(got, [['createTable', true, msg]])
+            assert.deepStrictEqual(F.calls, [])
+        })
+    }
+
+    it('control: other reasons to reject come first; a sample that has the key is created with it as the primary key', async function() {
+        for (let [args, want] of [
+            [['bad;name', 'key', { id: 1 }], 'invalid createTable: invalid table name'],
+            [['tdiag', 'bad pk', { id: 1 }], 'invalid createTable: invalid pk name'],
+            [['tdiag', 'key', { 'bad key': 1 }], 'invalid createTable: unsupported column name at [0]'],
+            [['tdiag', 'key', { id: new Date(NaN) }], 'invalid createTable: invalid date value at [0]'],
+            [['tdiag', 'key', {}], 'invalid createTable: sample is not an effective object'],
+        ]) {
+            assert.strictEqual((await runOp(build(fakeOf({})), (w) => w.createTable(...args))).rej.message, want)
+        }
+        let F = fakeOf({})
+        assert.deepStrictEqual((await runOp(build(F), (w) => w.createTable('tdiag', undefined, { v: 1, id: undefined }))).ok, { ok: 1 })
+        assert.ok(F.calls.some((t) => /\n {2}"id" JSONB PRIMARY KEY/.test(t)))
+    })
+})

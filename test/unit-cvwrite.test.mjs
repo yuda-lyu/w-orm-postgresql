@@ -1,6 +1,6 @@
 /* eslint-disable no-extend-native -- 測試以暫時汙染原型(finally 還原)驗證 INSERT 產生器免疫 */
 import assert from 'assert'
-import { genInsert, cvColumns, quoteTable, quoteKey, isColumnName, cvTable, genConflict, genUpsert, genUpdate, isSameStored } from '../src/cvWrite.mjs'
+import { genInsert, cvColumns, quoteTable, quoteKey, isColumnName, cvTable, genConflict, genUpsert, genUpdate, isSameStored, jsonTexts } from '../src/cvWrite.mjs'
 
 
 //genInsert/cvColumns/genConflict/cvTable/isColumnName/quoteTable 之純函數測試(不連線, 不需 docker).
@@ -453,6 +453,8 @@ describe('isSameStored: true only when the value is certain to be stored as what
     let j = 3802
     let circ = {}
     circ.a = circ
+    //same, 依save之次序: JSON欄之物件與陣列先序列化(R33)再判定
+    let same = (v, cur, oid) => isSameStored(jsonTexts({ c: v }, new Map([['c', oid]])).c, cur, oid)
     //[待寫入值, 讀回之現值, 欄型別oid, 預期]
     let cases = [
         [1, 1, 23, true],
@@ -475,6 +477,9 @@ describe('isSameStored: true only when the value is certain to be stored as what
         [d, d.toISOString(), 25, false], //驅動以本地時區之文字送出, 非ISO格式
         [{ a: 1 }, '{"a":1}', 25, false],
         [{ a: 1 }, { a: 1 }, j, true],
+        [{ b: 2, a: 1 }, { a: 1, b: 2 }, j, true], //jsonb不看鍵之次序
+        [{ b: 2, a: 1 }, { a: 1, b: 2 }, 114, false], //json保留文字
+        [{ x: 1, y: 2, toPostgres: () => 'x' }, { x: 1, y: 2, toPostgres: null }, 600, false],
         [{ a: 1, b: undefined }, { a: 1 }, j, true],
         [{ a: 1, b: undefined }, { a: 1 }, 114, true],
         [{ a: 1, b: undefined }, { a: 1 }, undefined, false], //不知欄型別: 只以原值比對
@@ -504,7 +509,7 @@ describe('isSameStored: true only when the value is certain to be stored as what
     ]
     cases.forEach(([v, cur, oid, want], i) => {
         it(`case ${i}: ${want}`, function() {
-            assert.strictEqual(isSameStored(v, cur, oid), want)
+            assert.strictEqual(same(v, cur, oid), want)
         })
     })
     it('should be false, not an exception, when a method of the value throws', function() {
@@ -513,7 +518,9 @@ describe('isSameStored: true only when the value is certain to be stored as what
                 throw new Error('x')
             },
         })
-        assert.strictEqual(isSameStored(bad('toJSON'), { a: 1 }, j), false)
-        assert.strictEqual(isSameStored(bad('toPostgres'), { a: 1 }, j), false)
+        for (let oid of [j, 114, 25]) {
+            assert.strictEqual(same(bad('toJSON'), { a: 1 }, oid), false)
+            assert.strictEqual(same(bad('toPostgres'), { a: 1 }, oid), false)
+        }
     })
 })

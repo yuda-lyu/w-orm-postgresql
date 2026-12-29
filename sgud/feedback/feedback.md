@@ -4,6 +4,8 @@
 
 | 日期 | 類別 | 對象 | 內容 | 依據 |
 |---|---|---|---|---|
+| 2026-12-29 | 自有套件 | wsemi(新函數,須使用者裁示) | #39 `isRow`、`hasRows`、`copyRows`、`chkRows` 於 w-orm 五個套件各有一份,判準相同而須逐份同步;建議抽至 wsemi,驅動專屬之鍵(本套件為 `toPostgres`、`toJSON`)以參數給予 | `src/hasRows.mjs`、`src/copyRows.mjs`;R31、R32 |
+| 2026-12-29 | 自有套件 | wsemi 之 `cloneData` | #40 已分離之位元組值複製成長度 0 而不報錯;他領域之 `Date`、`ArrayBuffer` 等之複本仍為他領域之原型;以存取器自訂 `Symbol.toStringTag` 之巢狀物件不複製.三者現由本套件補足 | `src/cloneRows.mjs`、`src/copyRows.mjs`;`test/unit-copyrows.test.mjs` |
 | 2026-12-27 | 本套件(已處理) | `opt.url` 省略 `postgresql://` | #38 **已處理(2026-12-27,R29 S87)**:驅動認不出主機之寫法(`h:5432`、`h`、`帳號:密碼@h:5432` 等與其前有空白者)建構時拒絕.原記:照收而驅動改連預設之主機(`localhost` 等),錯誤訊息不指明網址寫錯 | `src/genPgConn.mjs`;`test/unit-dbname.test.mjs` |
 | 2026-12-27 | 本套件(已處理) | `opt.url` 於埠之後另帶 `/`、路徑或 `?` 參數 | #36 **已處理(2026-12-27,R29 S87)**:資料庫一律為 `opt.db` 所給者;`?` 參數照交驅動,只有一個 `/` 者視同沒有,另有路徑者建構時拒絕 | `src/genPgConn.mjs`;`test/unit-dbname.test.mjs` |
 | 2026-12-27 | 本套件(已處理) | `createTable` 之表名含雙引號而逾 63 位元組 | #37 **已處理(2026-12-27,R29 S88)**:不論是否以雙引號書寫,任一段逾長者皆拒絕,訊息同其他不合之表名 | `src/cvWrite.mjs` 之 `cvTable`;`test/unit-dbname.test.mjs`、`test/unit-cvwrite.test.mjs` |

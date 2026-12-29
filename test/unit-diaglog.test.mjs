@@ -602,7 +602,7 @@ describe('單一出口與站點盤點(R18-7、R-DIAG-01)', function() {
 
     it('R-DIAG-01 diag(站點恰4處: label為字串字面值、safe只含mode與diag.brief展開; 不傳bare等舊參數(第4參數level不用, 預設stdout))', function() {
         let src = srcOf('WOrmPostgresql.mjs')
-        let ms = [...src.matchAll(/^\s*diag\('([^']+)', ([^\n]*)\)\s*$/gm)]
+        let ms = [...src.matchAll(/^\s*(?:funError: \(\w+\) => )?diag\('([^']+)', ([^\n]*)\),?\s*$/gm)]
         assert.deepStrictEqual(ms.map((m) => m[1]), ['change handler threw', 'error handler threw', 'client error', 'client end failed'])
         for (let m of ms) {
             let v = m[2].match(/^\{ mode, \.\.\.diag\.brief\((\w+)\) \}, \(\) => (\w+)$/)

@@ -2,7 +2,7 @@ import assert from 'assert/strict'
 import { spawnSync } from 'child_process'
 import pgUtils from 'pg/lib/utils.js'
 import cloneRow from '../src/cloneRow.mjs'
-import { unfitOf } from '../src/cvWrite.mjs'
+import { columnTypes, unfitOf } from '../src/cvWrite.mjs'
 import { fakeOf, build, runOp } from './tools/fakePg.mjs'
 
 
@@ -654,19 +654,19 @@ describe('unit-rowinput: bytes in a numeric, date or boolean column, and an arra
     it('red: the types of the columns are looked up only for the fields that hold bytes or an array', function() {
         let n = 0
         let names = Array.from({ length: 64 }, (_, i) => `c${i}`)
-        let fields = names.map((name) => ({
-            get name() {
+        let types = columnTypes(names.map((name) => ({ name, dataTypeID: 23 })))
+        let counted = {
+            get: (k) => {
                 n++
-                return name
+                return types.get(k)
             },
-            dataTypeID: 23,
-        }))
+        }
         let row = Object.fromEntries(names.map((k) => [k, 1]))
-        assert.equal(unfitOf(row, fields), null)
+        assert.equal(unfitOf(row, counted), null)
         assert.equal(n, 0)
-        assert.deepEqual(unfitOf({ ...row, c1: Buffer.from('1234') }, fields), { what: 'bytes', col: 'c1' })
-        assert.equal(n, 2)
-        assert.equal(unfitOf({ ...row, zz: Buffer.from('1234') }, fields), null)
+        assert.deepEqual(unfitOf({ ...row, c1: Buffer.from('1234') }, counted), { what: 'bytes', col: 'c1' })
+        assert.equal(n, 1)
+        assert.equal(unfitOf({ ...row, zz: Buffer.from('1234') }, counted), null)
     })
 
     it('control: a value that brings its own toPostgres is sent as that returns it, whatever the column', async function() {

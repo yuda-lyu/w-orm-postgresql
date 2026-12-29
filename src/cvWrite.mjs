@@ -1,6 +1,6 @@
 //寫入路徑(insert、insertBulk、save)與DDL(createTable)之SQL產生與名稱檢核, 規則見sgud/rule/rulebook.md R7、R9, 規格句W1、W2、W4~W7:
-// 1. INSERT為手寫參數化SQL: 所有值皆以綁定參數送出, 物件值由pg序列化(JSON.stringify, 或其toPostgres), 不呼叫toJSON/getter,
-//    含type鍵之物件(如GeoJSON)、Date、陣列、Buffer皆為一般值(不會被當成子查詢)
+// 1. INSERT為手寫參數化SQL: 所有值皆以綁定參數送出, 含type鍵之物件(如GeoJSON)、Date、陣列、Buffer皆為一般值(不會被當成子查詢);
+//    物件值由pg序列化(JSON.stringify, 或其toPostgres); save之JSON、JSONB欄者先序列化恰一次, 比較與送出皆用該份文字(jsonTexts, R33)
 // 2. 欄名於INSERT以雙引號引用並將內含之雙引號加倍; 含NUL或孤立代理字元之鍵為檢核錯誤
 // 3. UPDATE(save之autoInsert:false)之資料鍵須為識別字(含63 bytes與系統欄檢核), 不得為帶引號/點/空白之鍵; $inc/$dec/$custom等鍵不具特殊意義
 // 4. ON CONFLICT之主鍵名與更新欄一律雙引號引用, 更新欄與INSERT欄單同一來源(colsOf), 且略過值為undefined之鍵;
@@ -8,6 +8,7 @@
 // 5. createTable之表名須為引用後僅由雙引號識別字構成者(cvTable), 欄名/主鍵名須為識別字(isColumnName)
 // 6. 驅動會存錯之值於寫入前換為驅動可正確送出者(R28): 第一層之ArrayBuffer與SharedArrayBuffer(bytesToBuffer), JSON欄之陣列(jsonArrays); Blob無從同步取得內容(blobColOf), 數值、日期、布林欄之位元組值與BYTEA欄之陣列會存成他值(unfitOf), 皆為錯誤
 import isEqual from 'lodash-es/isEqual.js'
+import map from 'lodash-es/map.js'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import { cvColumn, isDateValue } from './cvFind.mjs'
@@ -227,8 +228,10 @@ export function genUpdate(table, pk, pkv, cols, isKnown = true) {
     }
 }
 
-//oidsJson, 驅動會解析為JS值之JSON欄型別(json、jsonb)之oid, 為PostgreSQL之固定值
-let oidsJson = [114, 3802]
+//oidJson, oidJsonb, 驅動會解析為JS值之JSON欄型別(json、jsonb)之oid, 為PostgreSQL之固定值
+let oidJson = 114
+let oidJsonb = 3802
+let isJsonCol = (oid) => oid === oidJson || oid === oidJsonb
 
 //oidBytea, oidsNoBytes, BYTEA與數值、日期、布林各型別(bool int8 int2 int4 oid float4 float8 money date time timestamp timestamptz interval timetz numeric)之oid, 為PostgreSQL之固定值
 let oidBytea = 17
@@ -249,7 +252,17 @@ let cvFields = (row, fun) => {
     return r
 }
 
-//ArrayBuffer、SharedArrayBuffer、Blob以instanceof判定(同w-orm-lmdb): 每一欄值皆須判定, 以內部槽判定者(wsemi之isab、isblob)對其他值每次耗時數微秒, 大批寫入時逾其餘檢核之總和
+/**
+ * 由驅動查詢結果之fields建立欄名與型別之對照表，供isSameStored、unfitOf、jsonArrays、jsonTexts共用(R34)
+ *
+ * @param {Array} fields 輸入資料表各欄(用其name與dataTypeID)
+ * @returns {Map} 回傳欄名→型別oid之Map
+ */
+export function columnTypes(fields) {
+    return new Map(map(fields, (f) => [f.name, f.dataTypeID]))
+}
+
+//ArrayBuffer、SharedArrayBuffer、Blob以instanceof判定: 每一欄值皆須判定, 以內部槽判定者(wsemi之isab、isblob)對其他值每次耗時數微秒, 大批寫入時逾其餘檢核之總和; 他領域者已於複製時轉為本領域(copyRows)
 /**
  * 將一筆數據第一層之ArrayBuffer與SharedArrayBuffer換為同一段記憶體之Buffer(R28)
  *
@@ -292,17 +305,17 @@ export function needTypes(row) {
  * 自帶toPostgres之物件為驅動之自訂出口, 照其回傳值送出, 亦不在此列.
  *
  * @param {Object} row 輸入數據物件, 其ArrayBuffer與SharedArrayBuffer須已換為Buffer
- * @param {Array} fields 輸入資料表各欄, 即驅動查詢結果之fields(用其name與dataTypeID)
+ * @param {Map} types 輸入欄名與型別之對照表(columnTypes)
  * @returns {Object|null} 回傳第一個不可存入者{what,col}, what為值之名稱('bytes'或'an array'), col為欄名, 皆可存入者為null
  */
-export function unfitOf(row, fields) {
+export function unfitOf(row, types) {
     for (let col of Object.keys(row)) {
         let v = row[col]
         let isView = ArrayBuffer.isView(v)
         if (!isView && !Array.isArray(v)) {
-            continue //只有此兩種值才須查欄型別: 逐欄查找於寬表為欄數之平方
+            continue
         }
-        let oid = fields.find((f) => f.name === col)?.dataTypeID
+        let oid = types.get(col)
         if (isView ? oidsNoBytes.includes(oid) : oid === oidBytea) {
             return { what: isView ? 'bytes' : 'an array', col }
         }
@@ -317,12 +330,56 @@ export function unfitOf(row, fields) {
  * 以toPostgres包裝而不在此序列化: 無法序列化者(循環、bigint等)與物件值同由驅動回報.
  *
  * @param {Object} row 輸入數據物件
- * @param {Array} fields 輸入資料表各欄, 即驅動查詢結果之fields(用其name與dataTypeID)
+ * @param {Map} types 輸入欄名與型別之對照表(columnTypes)
  * @returns {Object} 回傳數據物件, 沒有須轉換者為原物件, 否則為新物件
  */
-export function jsonArrays(row, fields) {
-    let isJson = (k) => fields.some((f) => f.name === k && oidsJson.includes(f.dataTypeID))
-    return cvFields(row, (v, k) => Array.isArray(v) && isJson(k) ? { toPostgres: () => JSON.stringify(v) } : v)
+export function jsonArrays(row, types) {
+    return cvFields(row, (v, k) => Array.isArray(v) && isJsonCol(types.get(k)) ? { toPostgres: () => JSON.stringify(v) } : v)
+}
+
+//JsonText, 已序列化之JSON欄值: 建構時序列化恰一次, 驅動經toPostgres取得同一份文字; 無法序列化者(循環、bigint、toJSON拋錯)於驅動取值時才拋出原值, 由驅動回報
+class JsonText {
+    constructor(v) {
+        this.text = undefined //toJSON回傳undefined者亦為undefined, 送出為NULL
+        this.errs = []
+        try {
+            this.text = JSON.stringify(v)
+        }
+        catch (err) {
+            this.errs.push(err)
+        }
+    }
+
+    toPostgres() {
+        if (this.errs.length > 0) {
+            throw this.errs[0]
+        }
+        return this.text
+    }
+}
+
+//isCustom, 自帶toPostgres者為驅動之自訂出口, 照其回傳值送出; 陣列者驅動不看toPostgres; 讀取而拋錯者(無法複製而仍為原物件者之存取器)亦交由驅動回報
+let isCustom = (v) => {
+    try {
+        return v !== null && typeof v === 'object' && !Array.isArray(v) && typeof v.toPostgres === 'function'
+    }
+    catch (err) {
+        return true
+    }
+}
+
+/**
+ * 將一筆數據內JSON欄之物件與陣列序列化恰一次, 供save比較與送出共用(R33)
+ *
+ * 不以JSON.stringify送出者(純量、Date、位元組值、自帶toPostgres者)原樣.
+ *
+ * @param {Object} row 輸入數據物件
+ * @param {Map} types 輸入欄名與型別之對照表(columnTypes)
+ * @returns {Object} 回傳數據物件, 沒有須轉換者為原物件, 否則為新物件
+ */
+export function jsonTexts(row, types) {
+    let isText = (v) => v !== null && typeof v === 'object' && !isCustom(v) && !isDateValue(v) && !ArrayBuffer.isView(v)
+    return cvFields(row, (v, k) => isJsonCol(types.get(k)) && isText(v) ? new JsonText(v) : v)
 }
 
 //isPrim, 非null之純量(驅動以其文字送出)
@@ -332,37 +389,30 @@ let isPrim = (v) => ['string', 'number', 'boolean', 'bigint'].includes(typeof v)
  * 判定一欄之待寫入值存入後是否與現值相同(save之快速路徑, R26)
  *
  * 只在能確定相同時回傳true, 其餘(含須由資料庫轉換才知者, 如日期字串、NUMERIC(p,s)之捨入、CHAR(n)之補空白)回傳false而照常送出語句:
- * 1. JSON欄之字串一律不判為相同: 送入之字串為JSON文字('5'存入後為數字5), 讀回之字串為其內容, 兩者相等不代表相同; 解析後再比對亦不可, 其數字可能超出JS之精度.
- * 2. 與讀回之值相同者.
- * 3. JSON欄: 以JSON.stringify送出之物件與陣列, 以其文字解析後比對(值為undefined之鍵不存在, 陣列內之undefined、NaN為null, Date為字串).
+ * 1. 自帶toPostgres者一律不判為相同: 送出者為其回傳值, 與其欄位無關.
+ * 2. JSON欄之物件與陣列以將送出之文字(jsonTexts)判定(R33): json保留文字, 故文字須與現值再序列化者全等(鍵之次序不同即不同); jsonb解析後比對, 不看鍵之次序.
  *    讀回為null者無從分辨JSON之null與NULL, 不判為相同.
- * 4. 其餘欄: 兩者皆為純量而文字相同者(如BIGINT與NUMERIC欄讀回為字串'5', 待寫入為數字5).
+ * 3. JSON欄之字串一律不判為相同: 送入之字串為JSON文字('5'存入後為數字5), 讀回之字串為其內容, 兩者相等不代表相同; 解析後再比對亦不可, 其數字可能超出JS之精度.
+ * 4. 與讀回之值相同者.
+ * 5. JSON以外之欄: 兩者皆為純量而文字相同者(如BIGINT與NUMERIC欄讀回為字串'5', 待寫入為數字5).
  *
- * @param {*} v 輸入待寫入值, 不為undefined
+ * @param {*} v 輸入待寫入值, 不為undefined, JSON欄之物件與陣列須已經jsonTexts轉換
  * @param {*} cur 輸入以驅動讀回之現值
  * @param {Integer} [oid] 輸入該欄型別之oid, 即驅動查詢結果fields之dataTypeID
  * @returns {Boolean} 回傳是否相同布林值
  */
 export function isSameStored(v, cur, oid) {
-    let isJson = oidsJson.includes(oid)
-    if (isJson && typeof v === 'string') {
+    if (v instanceof JsonText) {
+        if (v.text === undefined || cur === null) {
+            return false //無法序列化者與存為NULL者照常送出
+        }
+        return oid === oidJson ? v.text === JSON.stringify(cur) : isEqual(JSON.parse(v.text), cur)
+    }
+    let isJson = isJsonCol(oid)
+    if (isCustom(v) || (isJson && typeof v === 'string')) {
         return false
     }
-    if (isEqual(v, cur)) {
-        return true
-    }
-    if (!isJson) {
-        return isPrim(v) && isPrim(cur) && String(v) === String(cur)
-    }
-    if (v === null || typeof v !== 'object' || cur === null || isDateValue(v) || ArrayBuffer.isView(v)) {
-        return false //不以JSON.stringify送出者
-    }
-    try {
-        return typeof v.toPostgres !== 'function' && isEqual(JSON.parse(JSON.stringify(v)), cur)
-    }
-    catch (err) {
-        return false //無法序列化者(循環、bigint、toJSON拋錯)照常送出, 由驅動回報
-    }
+    return isEqual(v, cur) || (!isJson && isPrim(v) && isPrim(cur) && String(v) === String(cur))
 }
 
 /**

@@ -538,21 +538,21 @@ describe('site inventory of the probes (R19: no local probe, every site is wsemi
         assert.strictEqual(count(main, /\bisUnreadableData\(/), 5) //呼叫點: insert、insertBulk、save、del 4 + createTable 1
     })
 
-    it('the copy step has one owner, cloneInput: the caller data is copied there only, with cloneData (A3, R28 S80); the four entries call cloneInput, none catches the copy error itself', function() {
+    it('the copy step has one owner, cloneInput: the caller data is copied there once, with copyRows (A3, R28 S80, R32); the four entries call cloneInput, none catches the copy error itself', function() {
         let main = srcOf('WOrmPostgresql.mjs')
-        //cloneInput本體1處return cloneData(data); 其餘為select快取之存與取; cloneDeep只用於emitChange之結果(筆數與文字), 不得用於可能含位元組值者(打包後之dist內與原值共用記憶體)
-        assert.strictEqual(count(main, /\breturn cloneData\(data\)/), 1)
-        assert.strictEqual(count(main, /\b_cache\[key\] = cloneData\(data\)/), 1)
-        assert.strictEqual(count(main, /\breturn cloneData\(_cache\[key\]\)/), 1)
-        assert.strictEqual(count(main, /\bcloneData\(/), 3)
+        //cloneInput本體1處return copyRows(data); cloneData只用於select快取之存與取; cloneDeep只用於emitChange之結果(筆數與文字), 不得用於可能含位元組值者(打包後之dist內與原值共用記憶體)
+        assert.strictEqual(count(main, /\breturn copyRows\(data\)/), 1)
+        assert.strictEqual(count(main, /\bcopyRows\(/), 1)
+        assert.strictEqual(count(main, /\b_cache\.set\(getCacheKey\(find, order\), cloneData\(data\)\)/), 1)
+        assert.strictEqual(count(main, /\breturn r === undefined \? null : cloneData\(r\)/), 1)
+        assert.strictEqual(count(main, /\bcloneData\(/), 2)
         assert.strictEqual(count(main, /\bcloneDeep\(/), 1)
         assert.strictEqual(count(main, /\bcloneDeep\(res\)/), 1)
         assert.strictEqual(count(main, /\bdata = cloneInput\(data\)/), 4)
         assert.strictEqual(count(main, /\bdata = cloneDeep\(/), 0)
-        //檢核複本(第2份複本: checkData之rowErrOf、save逐筆檢核)亦經cloneInput, 無直接cloneDeep(v)
-        assert.strictEqual(count(main, /\bcloneInput\(v\)/), 2)
-        assert.strictEqual(count(main, /rowErrOf\(v, cloneDeep\(/), 0)
-        assert.strictEqual(count(main, /\blet c = cloneDeep\(/), 0)
+        //檢核與寫入為同一份複本(R32): 檢核直接走訪待寫入之列, 不另複製
+        assert.strictEqual(count(main, /\bcloneInput\(/), 4)
+        assert.strictEqual(count(main, /\bchkOrmData\(v, /), 1)
     })
 
 })

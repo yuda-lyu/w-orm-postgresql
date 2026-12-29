@@ -1,9 +1,11 @@
 /* eslint-disable no-extend-native -- 測試以暫時汙染原型(finally 還原)驗證寫入路徑免疫 */
 import assert from 'assert'
+import vm from 'vm'
 import pg from 'pg'
 import WOrm from '../src/WOrmPostgresql.mjs'
 import { cvFind, cvOrder, cvKey } from '../src/cvFind.mjs'
 import { startPg, stopPg, connectPg, newPgClient } from './tools/pgContainer.mjs'
+import { DDL, mkOps, mkRand, toText } from './tools/randOps.mjs'
 
 
 //寫入路徑與主鍵類函數之輸入安全測試. 真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫.
@@ -15,6 +17,7 @@ import { startPg, stopPg, connectPg, newPgClient } from './tools/pgContainer.mjs
 //  S5 整批 reject 時資料不變, 於 reject 前發一次 error 事件, reject 之值為 Error
 //  S6 以主鍵值構成之條件不得因主鍵值為 $..$ 字串而命中全部(新版: $..$ 主鍵值為一般字面值, 恆為綁定參數)
 //  R28 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入, 為Blob者明確失敗; JSON、JSONB欄收到之陣列以JSON存入; 數值、日期、布林欄之位元組值與BYTEA欄之陣列明確失敗
+//  R33 save之JSON欄: 比較與送出為同一份文字, json之鍵順序不同即寫入, jsonb不看; R5 他領域之Date主鍵; R30、R32、R35 呼叫後之改動與訂閱函數之失敗不影響寫入
 //  R24 伺服器端之語句上限(opt.queryTimeoutMs): 逾時之語句由PostgreSQL取消(57014)且不於其後生效; 角色層與連線字串自帶者之優先序
 //行為變更(mongo-sql → knex): 欄名 Infinity 合法; 系統欄名 ctid tableoid xmin xmax cmin cmax 拒收; 預引號表名可用於所有函數; $nin 不再受表名限制
 
@@ -2365,6 +2368,149 @@ describe('write: bytes, Blob, and arrays in JSON columns (R28)', function() {
             assert.match(r[0].err, /invalid input syntax for type json/)
             assert.deepStrictEqual(await t.get('a', 'b, j'), { b: 5, j: 'abc' })
             assert.deepStrictEqual(await t.wo.save({ id: 'a', j: '"abc"' }, { autoInsert }), mod(0))
+        })
+    }
+
+})
+
+
+describe('write: JSON columns compared by the text that is sent, and a Date key made in another context (R33, R5)', function() {
+
+    for (let autoInsert of [true, false]) {
+
+        it(`save, autoInsert ${autoInsert}: json keeps the order of the keys, so another order is written; jsonb is not`, async function() {
+            let t = await mkTable('j JSON, b JSONB')
+            let text = async () => (await admin.query(`SELECT j::text, b::text FROM ${t.cl} WHERE id = 'a'`)).rows[0]
+            await t.wo.insert({ id: 'a', j: { p: 1, q: { r: 1, s: 2 } }, b: { p: 1, q: 2 } })
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', j: { p: 1, q: { r: 1, s: 2 } } }, { autoInsert }), mod(0))
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', j: { p: 1, q: { s: 2, r: 1 } } }, { autoInsert }), mod(1))
+            assert.strictEqual((await text()).j, '{"p":1,"q":{"s":2,"r":1}}')
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', b: { q: 2, p: 1 } }, { autoInsert }), mod(0))
+        })
+
+        it(`save, autoInsert ${autoInsert}: json: white space and the way a number is written are not a difference`, async function() {
+            let t = await mkTable('j JSON')
+            await admin.query(`INSERT INTO ${t.cl} VALUES ('a', '{ "p" : 1.0 }')`)
+            assert.deepStrictEqual(await t.wo.save({ id: 'a', j: { p: 1 } }, { autoInsert }), mod(0))
+            assert.strictEqual((await admin.query(`SELECT j::text FROM ${t.cl}`)).rows[0].j, '{ "p" : 1.0 }')
+        })
+
+        it(`save, autoInsert ${autoInsert}: toJSON is called once and what it gives is stored, also when its own fields equal the stored content`, async function() {
+            let t = await mkTable('j JSON, b JSONB')
+            let n = 0
+            class V {
+                constructor() {
+                    this.p = 1
+                }
+
+                toJSON() {
+                    n++
+                    return { p: 1, n }
+                }
+            }
+            await t.wo.insert({ id: 'a', j: { p: 1 }, b: { p: 1 } })
+            for (let c of ['j', 'b']) {
+                n = 0
+                assert.deepStrictEqual(await t.wo.save({ id: 'a', [c]: new V() }, { autoInsert }), mod(1), c)
+                assert.deepStrictEqual([n, (await t.get('a', c))[c]], [1, { p: 1, n: 1 }], c)
+                n = 0
+                assert.deepStrictEqual(await t.wo.save({ id: 'a', [c]: new V() }, { autoInsert }), mod(0), c)
+                assert.strictEqual(n, 1, c)
+            }
+        })
+
+    }
+
+    it('a Date made in another context as the primary key: the same row as for a Date made here, in every function', async function() {
+        let cl = `trow${++seqTable}`
+        await admin.query(`CREATE TABLE ${cl} (id TIMESTAMPTZ PRIMARY KEY, v INTEGER)`)
+        let wo = mk({ cl, pk: 'id' })
+        let other = () => vm.runInNewContext('new Date(1e12)')
+        assert.strictEqual((await wo.insert({ id: other(), v: 1 })).nInserted, 1)
+        assert.strictEqual((await wo.insert({ id: new Date(1e12), v: 2 })).nInserted, 0)
+        assert.deepStrictEqual(await wo.selectByPk(other()), { id: new Date(1e12), v: 1 })
+        assert.deepStrictEqual(await wo.save({ id: other(), v: 3 }), mod(1))
+        assert.deepStrictEqual(await wo.del({ id: other() }), [{ n: 1, nDeleted: 1, ok: 1 }])
+        assert.strictEqual((await wo.insertBulk({ id: other() })).nInserted, 1)
+    })
+
+})
+
+
+describe('write: the input changed right after the call, and listeners that fail, have no effect (R30, R32, R35)', function() {
+
+    //spoil, 就地改動引數之各層: 改值、刪鍵、加鍵
+    let spoil = (rd, args) => {
+        let seen = new Set()
+        let walk = (v) => {
+            if (v === null || typeof v !== 'object' || seen.has(v) || v instanceof RegExp) {
+                return
+            }
+            seen.add(v)
+            if (v instanceof Date) {
+                v.setTime(rd() < 0.5 ? NaN : 7)
+                return
+            }
+            if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) {
+                new Uint8Array(ArrayBuffer.isView(v) ? v.buffer : v).fill(255)
+                return
+            }
+            if (v instanceof Map) {
+                v.forEach(walk)
+                v.set('k', 'spoiled')
+                return
+            }
+            let ks = Object.keys(v)
+            ks.forEach((k) => walk(v[k]))
+            for (let k of ks) {
+                let r = rd()
+                if (r < 0.4) {
+                    v[k] = 'spoiled'
+                }
+                else if (r < 0.7) {
+                    delete v[k]
+                }
+            }
+            v[Array.isArray(v) ? v.length : 'added'] = { id: 'spoiled' }
+        }
+        args.forEach(walk)
+    }
+
+    for (let seed of [1, 2, 3]) {
+        it(`seed ${seed}: 120 random operations: the results and the content of the table are the same as without`, async function() {
+            this.timeout(180000)
+            let rd = mkRand(seed + 1000)
+            let ts = []
+            for (let i = 0; i < 2; i++) {
+                let cl = `trow${++seqTable}`
+                await admin.query(`CREATE TABLE ${cl} (${DDL})`)
+                ts.push({ cl, wo: mk({ cl, pk: 'id', funLog: () => {} }) })
+            }
+            let nFail = 0
+            for (let name of ['change', 'error']) {
+                for (let i = 0; i < 3; i++) {
+                    ts[1].wo.on(name, () => {
+                        nFail++
+                        if (rd() < 0.3) {
+                            throw new Error('listener threw')
+                        }
+                        return rd() < 0.5 ? Promise.reject(new Error('listener rejected')) : undefined
+                    })
+                }
+            }
+            //訊息內之資料表名各異, 比對前視為相同
+            let same = (v, t) => toText(v).replaceAll(t.cl, 'T')
+            let state = async (t) => toText((await admin.query(`SELECT * FROM ${t.cl} ORDER BY id`)).rows)
+            let exec = (t, fn, args) => t.wo[fn](...args).then((r) => ({ r }), (err) => ({ err: err.message }))
+            for (let [k, { fn, make }] of mkOps(seed, 120).entries()) {
+                let r0 = await exec(ts[0], fn, make())
+                let args = make()
+                let p = exec(ts[1], fn, args)
+                spoil(rd, args)
+                assert.strictEqual(same(await p, ts[1]), same(r0, ts[0]), `${k} ${fn}`)
+                assert.strictEqual(await state(ts[1]), await state(ts[0]), `${k} ${fn}`)
+            }
+            assert.ok(nFail > 100)
         })
     }
 

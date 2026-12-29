@@ -138,7 +138,7 @@ describe('wellformed(unit): single owner (wsemi chkOrmStr / chkOrmData); no priv
     it('should call chkOrmData at exactly one site (the per-record check shared by insert, insertBulk and save) with the batch index in root', function() {
         let w = stripComments(readSrc('WOrmPostgresql.mjs'))
         assert.strictEqual(count(w, /chkOrmData\(/g), 1)
-        assert.ok(/chkOrmData\(c, \{ root: `data\[\$\{k\}\]` \}\)/.test(w))
+        assert.ok(/chkOrmData\(v, \{ root: `data\[\$\{k\}\]` \}\)/.test(w))
     })
 
     it('should call chkOrmStr at the pk site, the opt names site, the lone-key filter of the column-name check, the NUL key pre-check, and in cvWrite for table names and data keys only', function() {

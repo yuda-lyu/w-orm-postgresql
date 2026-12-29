@@ -15,6 +15,8 @@ import isbol from 'wsemi/src/isbol.mjs'
 import maskDiagCtrl from 'wsemi/src/maskDiagCtrl.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import evem from 'wsemi/src/evem.mjs'
+import evEmit from 'wsemi/src/evEmit.mjs'
+import cloneData from 'wsemi/src/cloneData.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
@@ -27,10 +29,12 @@ import isobj from 'wsemi/src/isobj.mjs'
 import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { cvFind, cvOrder, cvKey, isDateValue, dateTimeOf } from './cvFind.mjs'
-import { genInsert, genConflict, genUpsert, genUpdate, isSameStored, bytesToBuffer, blobColOf, needTypes, unfitOf, jsonArrays, cvColumns, quoteKey, quoteTable, isColumnName, cvTable } from './cvWrite.mjs'
+import { genInsert, genConflict, genUpsert, genUpdate, isSameStored, bytesToBuffer, blobColOf, columnTypes, needTypes, unfitOf, jsonArrays, jsonTexts, cvColumns, quoteKey, quoteTable, isColumnName, cvTable } from './cvWrite.mjs'
 import lowerFindEq from 'wsemi/src/lowerFindEq.mjs'
 import { buildSelect, buildDelete, isSysCol, isLongName, tableNames, LONG_NAME } from './buildSql.mjs'
-import cloneRow, { cloneData } from './cloneRow.mjs'
+import cloneRow from './cloneRow.mjs'
+import copyRows, { chkRows, localOf } from './copyRows.mjs'
+import hasRows, { isRow } from './hasRows.mjs'
 import { chkOpt, getLoc } from './chkStoreOpt.mjs'
 import genPgConn, { chkUrl } from './genPgConn.mjs'
 
@@ -55,19 +59,19 @@ import genPgConn, { chkUrl } from './genPgConn.mjs'
  * 若讀取即拋錯(已撤銷之Proxy、Symbol.toStringTag拋錯、ownKeys等陷阱拋錯、陣列length或[0]拋錯)，判斷函數雖回false，仍依原失敗通道拒絕而不當成[未給]或[空輸入]：
  * 寫入入口與selectByPk發1次error事件(data引數為null)後reject，不連線、不寫入；建構同步throw；訊息為固定詞彙invalid <名稱>: must be a readable value(不含原例外文字與值)。
  * 可讀而型別不符者照既有處理(如insert(5)回空結果、opt.useCache為5用預設；opt、opt.url、opt.db、opt.cl見上方決定儲存位置之設定)。
- * 容器可讀而成員為拋錯之存取器(opt.<鍵>、option.returnList與option.autoInsert、createTable樣本之成員與陣列[0]，get陷阱只對該鍵拋錯者同)，與資料內巢狀之不可讀值(複製階段cloneDeep拋錯：id、列之成員、陣列其後之元素、欄位值為已撤銷之Proxy或拋錯之存取器，
- * 及原型為null之Date、過深之巢狀等無法複製者；複製處不分辨拋出原因)，亦為同一固定詞彙(invalid opt.<鍵>|option.<鍵>|sample|data: must be a readable value)與同一通道(error事件恰一次、data為null後reject，資料庫不變)，不轉出存取器或陷阱拋出之文字。
- * 選項容器本身不可讀者名稱為容器名(invalid opt|option)。複製之後讀取複本所拋者(如原型上之存取器)不在此列，本套件只讀自有可列舉屬性，原型上之id視為缺主鍵。error事件之data：入口階段(選項與資料之讀取、判定與複製)之拒絕為null，其後之整批拒絕(如invalid id)與逐筆失敗不變。
+ * 容器可讀而成員為拋錯之存取器(opt.<鍵>、option.returnList與option.autoInsert、createTable樣本之成員與陣列[0]，get陷阱只對該鍵拋錯者同)，與資料內巢狀之不可讀值(id、列之成員、陣列其後之元素、欄位值為已撤銷之Proxy或拋錯之存取器，
+ * 及原型為null之Date、過深之巢狀、內容已轉移(detached)之位元組值等無法複製者；不分辨原因)，亦為同一固定詞彙(invalid opt.<鍵>|option.<鍵>|sample|data: must be a readable value)與同一通道(error事件恰一次、data為null後reject，資料庫不變)，不轉出存取器或陷阱拋出之文字。
+ * 選項容器本身不可讀者名稱為容器名(invalid opt|option)。原型上之存取器不執行(R32)，本套件只讀自有可列舉屬性，原型上之id視為缺主鍵。error事件之data：入口階段(選項與資料之讀取、判定與複製)之拒絕為null，其後之整批拒絕(如invalid id)與逐筆失敗不變。
  * 例外：opt.logDetail與opt.funLog由wsemi之getDiag處置(診斷出口永不失敗)；find之不可讀由wsemi之cvOrmFind以其固定詞彙處置。
  * 主鍵恆不補值(本套件無autoGenPk)：未帶或給了而無效者(包裝物件、物件、陣列、Symbol、BigInt、NaN、無效Date等)一律拒絕，number、boolean、真Date為型別化主鍵欄位之有效值並原樣交給驅動(布林於WHERE為IS TRUE/IS FALSE字面值，其餘為綁定參數)。
- * 診斷輸出與遮罩(w-orm系列規則，由wsemi之getDiag單一擁有，本套件只宣告秘密來源與呼叫點，規格見R-DIAG-01)：本套件會寫console之情形有三：change與error事件之訂閱函數拋錯(拋錯被吞下，不影響操作之結果與時機)；操作所用之連線於建立後被後端或網路非同步中斷(label為'client error')；關閉連線失敗(label為'client end failed'，八個函數皆同；操作之結果於關閉之前已確定，成功者照常resolve、失敗者仍以原錯誤reject)。
+ * 診斷輸出與遮罩(w-orm系列規則，由wsemi之getDiag單一擁有，本套件只宣告秘密來源與呼叫點，規格見R-DIAG-01)：本套件會寫console之情形有三：change與error事件之訂閱函數拋錯，或其回傳之原生Promise被拒絕(各輸出一次，不影響操作之結果與時機，其餘訂閱函數照常被呼叫；不成為未處理之拒絕)；操作所用之連線於建立後被後端或網路非同步中斷(label為'client error')；關閉連線失敗(label為'client end failed'，八個函數皆同；操作之結果於關閉之前已確定，成功者照常resolve、失敗者仍以原錯誤reject)。
  * 'client error'者原為未捕捉例外(驅動於連線無進行中語句時發出之'error'事件無人監聽)，使行程終止並把後端錯誤原文印到stderr；現各連線建立即掛監聽，吸收該事件並輸出安全摘要(不含錯誤原文)，不再終止行程，該次操作以既有之失敗通道回報(驅動令進行中與其後之語句reject：整批reject、save預讀reject、del逐筆回ok:0與err)，不新增事件或回傳形狀。
  * 預設只輸出固定標籤與不含個資之摘要(如console.log('change handler threw', { mode: 'insert', errType: 'Error' })、console.log('client error', { mode: 'select', errType: 'DatabaseError', errCode: '57P01' }))，不含資料值、id、使用者識別、後端錯誤原文與連線憑證；
- * opt.logDetail為true時輸出訂閱函數拋出之值或連線中斷之錯誤經遮罩後的副本(console.log(label, 細節))，opt.funLog為函數時改交由它收(label, safe, detail)而不寫console；副本之形態(Error、Map/Set、二進位、函數、存取器等之表示)見wsemi之getDiag。
+ * opt.logDetail為true時輸出訂閱函數拋出或拒絕之值、或連線中斷之錯誤經遮罩後的副本(console.log(label, 細節))，opt.funLog為函數時改交由它收(label, safe, detail)而不寫console；副本之形態(Error、Map/Set、二進位、函數、存取器等之表示)見wsemi之getDiag。
  * 連線字串與帳密於任何診斷輸出(預設、logDetail、funLog之detail)一律以***遮罩。
  * 對外之錯誤值不含連線憑證：驅動與後端之reject值、error事件之訊息引數、save與del逐筆結果之err，含連線憑證(整串網址、密碼、帳號:密碼、畸形網址之片段等)者為遮罩後之副本(同類別之錯誤，message等字串中之憑證為***，code等非秘密欄位保留)，無憑證者為原物件；本套件自身以固定詞彙組成之錯誤(invalid ...)原樣；單獨之帳號與資料值不遮。
  * 各操作之resolve內容、事件payload(data引數)與時機不受影響(data為呼叫端輸入，屬回傳契約)。
- * change事件之res為回傳值之複本，訂閱函數改寫它不影響回傳值與其後之事件。error事件之訊息與逐筆結果之err恆為非空字串，錯誤本身沒有訊息者為'unknown error'(reject之值仍為原錯誤，其code等欄位不變)。
+ * change事件於操作整批成功後發出(含0筆異動；實際筆數看res)，error事件於操作失敗或逐筆失敗時發出。change事件之res為回傳值之複本，訂閱函數改寫它不影響回傳值與其後之事件。error事件之訊息與逐筆結果之err恆為非空字串，錯誤本身沒有訊息者為'unknown error'(reject之值仍為原錯誤，其code等欄位不變)。
  * 逾時：建立連線、每一句語句、關閉連線皆有上限，資料庫或網路不回應時呼叫仍會落定，不會永久懸置。
  * 1. 建立連線逾opt.connectTimeoutMs者reject Error('connection timeout')，資料未變。連線階段以任何原因失敗(逾時、認證失敗、伺服器不支援所要求之TLS等)者皆中斷該連線，不留下開著之連線。
  * 2. 每句語句之上限opt.queryTimeoutMs由PostgreSQL執行(連線時送出statement_timeout)：逾時者該句被取消，錯誤為PostgreSQL之DatabaseError(code為'57014')，該句確定未生效；語句過慢或等待鎖者屬此。
@@ -75,7 +79,11 @@ import genPgConn, { chkUrl } from './genPgConn.mjs'
  * 本套件自身之逾時錯誤其code皆為'TIMEOUT'。寫入收到'query timeout'或'commit timeout'者結果不明(伺服器可能已執行)，須先查明再重試；insert、insertBulk於COMMIT之前者必未寫入。
  * 逾時後同一連線上其後之語句不再送出也不再各等一次：insert、insertBulk、select、selectByPk、delAll、createTable整批reject；save該筆回ok:0，其後尚有待處理之筆者整批reject；del該筆與其後各筆皆回ok:0。
  * 上限以句計而非以呼叫計，save與del多筆之總時間可為各句之和。
- * 檢核作用於cloneDeep後之複本、先於連線與任何寫入(createTable之表名、主鍵名與樣本物件之鍵亦於連線之前檢核)；資料之走訪檢核在另一份獨立複本上進行(走訪會呼叫存取器，其副作用不得改動其後實際寫入者)，事件回呼收到的數據亦為獨立複本，不得影響待處理之筆。
+ * 資料之形狀(R31，w-orm系列一致)：是否為陣列只看Array.isArray；insert、insertBulk、save之陣列內有不是物件之元素(null、數字、字串、陣列、函數、Date、Map等)者整批reject且不連線，
+ * 訊息為invalid data[<k>]: must be an object(k為索引最小者)，先於主鍵之檢核；del為該筆回ok:0與err。類別實例與帶自訂Symbol.toStringTag之物件，有自有可列舉之欄位者即為一列。陣列只有1筆而該筆為null、undefined、空字串、NaN或空陣列者視為無數據，不在此列。
+ * 只存自有可列舉之欄位(R32)：原型上之存取器不執行亦不寫入，檢核通過之值即寫入之值；自有之存取器存入其回傳之值。
+ * 資料、條件、排序、主鍵與選項皆於函數返回之前複製或取值完畢(R35)，其後改動傳入之物件不影響該次操作。
+ * 檢核作用於複本、先於連線與任何寫入(createTable之表名、主鍵名與樣本物件之鍵亦於連線之前檢核)；事件回呼收到的數據亦為獨立複本，不得影響待處理之筆。
  * save/del各筆皆已於連線之前判定為失敗者無須連線(結果與事件不因資料庫是否可連線而異)，批次中仍有待處理之筆時連線失敗則整批reject。本套件無autoGenPk，檢核不隨任何設定改變。既有資料不遷移(PostgreSQL以UTF-8儲存，過去寫入孤立代理字元者已被改寫為U+FFFD，無從還原，見README之檢出與清除方式)。
  *
  * @class
@@ -84,7 +92,7 @@ import genPgConn, { chkUrl } from './genPgConn.mjs'
  * @param {String} [opt.db='worm'] 輸入使用資料庫名稱字串，undefined與null為未給，給了而不是有內容之字串者建構即throw Error('invalid opt.db: must be a non-empty string')，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.db: ...'))，至多63位元組(逾者建構即throw Error('invalid opt.db: must not be longer than 63 bytes'))，一律依字面使用，連線參數寫於opt.url，預設'worm'
  * @param {String} [opt.cl='test'] 輸入使用資料表名稱字串，undefined與null為未給，給了而不是有內容之字串者建構即throw Error('invalid opt.cl: must be a non-empty string')，不得含孤立代理字元或NUL(建構即throw Error('invalid opt.cl: ...')，否則UTF-8送出時會變為U+FFFD而誤中他表)，schema與資料表名各至多63位元組(逾者建構即throw Error('invalid opt.cl: must not be longer than 63 bytes'))，預設'test'
  * @param {String} [opt.pk='time'] 輸入主鍵欄位名字串，須為識別字(字母或底線開頭，其後字母、數字、底線，至多63 bytes)且不得為系統欄名(ctid、tableoid、xmin、xmax、cmin、cmax)，不合者建構拋出Error('invalid opt.pk')，預設'time'
- * @param {Boolean} [opt.useCache=false] 輸入是否使用select快取，適用於單程序操作，預設false。同一實例之寫入完成後即不再回傳寫入前之值，他實例、他程序與直接改動資料庫者不偵測
+ * @param {Boolean} [opt.useCache=false] 輸入是否使用select快取，適用於單程序操作，預設false。同一實例之寫入完成後即不再回傳寫入前之值，他實例、他程序與直接改動資料庫者不偵測；每個實例至多保留100組不同之條件與排序，超過者移除最早放入者
  * @param {Integer} [opt.connectTimeoutMs=30000] 輸入建立連線(含驗證)之上限毫秒數，須為1至2147483647之整數或其數字字串，其餘(0、null、Infinity等)視為未給而用預設，讀取即拋錯者建構拋出Error('invalid opt.connectTimeoutMs: must be a readable value')，預設30000(30秒)
  * @param {Integer} [opt.queryTimeoutMs=300000] 輸入每一句語句之上限毫秒數，有效值與不可讀者之處置同opt.connectTimeoutMs；以連線參數statement_timeout送給PostgreSQL執行，取代角色與資料庫層之設定；連線字串自帶statement_timeout者，其值只改變伺服器端之上限，客端仍於本選項之值加5秒時放棄，兩者不同時(連線字串所給較長者)寫入可能得到結果不明之'TIMEOUT'，故角色、資料庫、連線字串所設者皆應改用本選項，並自連線字串移除；經PgBouncer連線者須將statement_timeout列入其ignore_startup_parameters，否則連線被拒，列入後該參數被忽略而伺服器端之上限不生效，須另以ALTER ROLE或ALTER DATABASE設定，否則每次逾時皆為結果不明之'TIMEOUT'(取自其文件，未以實機驗證)，預設300000(5分鐘)
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否含資料值與錯誤細節(連線字串與帳密仍以***遮罩)，須為true才生效，其餘型別忽略並用預設，預設false(只輸出標籤與不含個資之摘要)
@@ -93,8 +101,9 @@ import genPgConn, { chkUrl } from './genPgConn.mjs'
  */
 function WOrmPostgresql(opt = {}) {
 
-    //_cache
-    let _cache = null
+    //_cache, 快取鍵→結果; maxCache, 至多保留之組數, 逾者移除最早放入者(R4)
+    let _cache = new Map()
+    let maxCache = 100
 
     //cacheGen, 快取之世代(R4): 每次clearCache遞增; 讀取函數於送出查詢之前記下當時之世代, 完成時世代已變者不寫入快取(見setCache)
     let cacheGen = 0
@@ -202,9 +211,9 @@ function WOrmPostgresql(opt = {}) {
         if (isbol(pkv)) {
             return null
         }
-        //真Date(有效時間值)且不帶自有屬性/非Date原型(裝飾過之Date於各站點會被不同函數以不同方式解讀)
+        //真Date(有效時間值, 含來自他領域如vm、jest者)且不帶自有屬性、不為子類別(裝飾過之Date於各站點會被不同函數以不同方式解讀)
         //先查原型與自有鍵再取時間值: 帶自有valueOf/Symbol.toPrimitive之Date不得令呼叫端函數被執行(wsemi isDate會ToNumber)
-        if (isDateValue(pkv) && Object.getPrototypeOf(pkv) === Date.prototype && Reflect.ownKeys(pkv).length === 0 && !Number.isNaN(dateTimeOf(pkv))) {
+        if (isDateValue(pkv) && (Object.getPrototypeOf(pkv) === Date.prototype || localOf(pkv) !== null) && Reflect.ownKeys(pkv).length === 0 && !Number.isNaN(dateTimeOf(pkv))) {
             return null
         }
         return 'unsupported primary key value'
@@ -259,15 +268,14 @@ function WOrmPostgresql(opt = {}) {
     }
 
     //rowErrOf, 一筆數據寫入前之檢核, 合格回傳null, 否則回傳{ msg, perRow }(R17):
-    //v為待寫入之複本(cloneDeep後), 其主鍵即使用之主鍵; c為v之獨立檢核複本(同一時刻由v再cloneDeep而得, 其間未執行任何呼叫端程式碼, 內容與v相同),
-    //供chkOrmData走訪: chkOrmData會呼叫存取器(含cloneDeep保留之繼承getter)一次取值, 其副作用只落在c, 不會令v(其後實際寫入者)與已檢核者不同;
+    //v為待寫入之複本(copyRows所得, 已為一列), 其繼承之存取器皆已遮蔽, 走訪不執行呼叫端之程式, 檢核所見即其後寫入之值(R32);
     //msg為固定詞彙之錯誤訊息(不回顯值); perRow表該筆之問題是否為良構性問題(save逐筆處置, 否則為整批性錯誤);
     //主鍵值須有效(因主鍵得承載業務語義故不自動補值; 孤立代理字元或NUL者無效)再檢資料, 故同一筆主鍵先於資料;
     //資料之字串值與鍵名(含巢狀物件、陣列元素、Map/Set等)含孤立代理字元者無效(經UTF-8送出會變為U+FFFD, 令不同值寫成同值或鍵名撞鍵),
     //走訪由wsemi chkOrmData單一擁有, 路徑以批次索引k為根; 值之NUL不屬共用檢核;
     //needKeys為true者(save未開啟autoInsert)於主鍵有效之後、資料良構檢核之前先檢核資料鍵須為識別字(checkKeys, 不合者throw整批性錯誤),
     //故良構性問題(逐筆)不遮蔽同一筆之整批性錯誤
-    function rowErrOf(v, c, k, needKeys = false) {
+    function rowErrOf(v, k, needKeys = false) {
         let reason = idReasonOf(ownPk(v))
         if (reason !== null) {
             return { msg: idErrOf(reason, k), perRow: reasonsWf[reason] === true }
@@ -275,7 +283,7 @@ function WOrmPostgresql(opt = {}) {
         if (needKeys) {
             checkKeys(v, k)
         }
-        let r = chkOrmData(c, { root: `data[${k}]` })
+        let r = chkOrmData(v, { root: `data[${k}]` })
         if (r !== null) {
             return { msg: `invalid data: ${r.reason} at [${r.path}]`, perRow: true }
         }
@@ -298,12 +306,20 @@ function WOrmPostgresql(opt = {}) {
         return null
     }
 
+    //assertRows, 檢核整批之各元素皆為一列, 先於主鍵與資料之檢核(R31); 不合者拋出, 屬整批性錯誤
+    function assertRows(data) {
+        let msg = chkRows(data)
+        if (msg !== null) {
+            throw new Error(msg)
+        }
+    }
+
     //checkData, insert與insertBulk寫入前整批檢核(於任何連線與寫入之前一次完成, 失敗屬整批性錯誤, 以最小索引之不合格筆為準);
     //回傳待寫入之各筆, 其第一層之ArrayBuffer與SharedArrayBuffer已換為Buffer(R28)
     function checkData(data) {
+        assertRows(data)
         return map(data, function(v, k) {
-            //檢核複本亦經cloneInput(複製處單一擁有者): 第1份複本已複製成功者, 第2份於呼叫堆疊較深處複製時仍可能拋錯(過深之巢狀溢位等), 同轉固定詞彙invalid data(對齊A3)
-            let e = rowErrOf(v, cloneInput(v), k)
+            let e = rowErrOf(v, k)
             if (e !== null) {
                 throw new Error(e.msg)
             }
@@ -399,6 +415,7 @@ function WOrmPostgresql(opt = {}) {
     let MSG_BAD_PK = 'can not select by pk'
     let MSG_BAD_MATCH = 'invalid insert: can not match the inserted rows to the input'
     let MSG_TOO_WIDE = 'invalid insert: too many columns'
+    let MSG_NO_PK = 'invalid createTable: the primary key must be a key of the sample'
 
     //readErrs, mkReadErr, isReadErr: 「呼叫端給的值不可讀」之拒絕(R19之S34、S40, 對齊A4): mkReadErr建立固定詞彙錯誤invalid <名稱>: must be a readable value(不含值與原例外文字;
     //name為該輸入之名稱: data、option、option.<鍵>、pk、cl、sample)並登錄為自有錯誤與不可讀拒絕; 此類拒絕(入口階段: 選項與資料之讀取、判定與複製)之error事件其data引數一律為null
@@ -437,6 +454,7 @@ function WOrmPostgresql(opt = {}) {
         }
 
         //columns
+        let hasPk = false
         let columns = Object.entries(obj).map(([key, value], i) => {
             if (!isColumnName(key)) {
                 throw ownErr(`invalid createTable: unsupported column name at [${i}]`)
@@ -448,6 +466,7 @@ function WOrmPostgresql(opt = {}) {
             }
             let c = `  ${quoteKey(key)} ${type}`
             if (key === pk) {
+                hasPk = true
                 c = `${c} PRIMARY KEY`
             }
             return c
@@ -456,6 +475,11 @@ function WOrmPostgresql(opt = {}) {
         //零欄防線: 欄位只取自上一步一次讀取之Object.entries, 以其結果為準(樣本之鍵於兩次讀取之間改變者, 不得建出零欄表)
         if (columns.length === 0) {
             throw ownErr(MSG_BAD_SAMPLE)
+        }
+
+        //主鍵須為樣本之鍵, 否則建出之表沒有主鍵, insert與save之ON CONFLICT無從使用(R9)
+        if (!hasPk) {
+            throw ownErr(MSG_NO_PK)
         }
 
         //c
@@ -501,33 +525,27 @@ function WOrmPostgresql(opt = {}) {
         return (outTexts.has(err) ? outTexts.get(err) : getErrorMessage(err)) || 'unknown error'
     }
 
-    //emitChange, 資料實際異動成功後發出, 事件僅為附加通知不承擔回傳義務
-    //訂閱函數拋錯不得影響本次操作, 故一律以try/catch包覆, 收斂於此以免逐處遺漏;
+    //emitChange, 操作整批成功後發出(含0筆異動, 實際筆數看res), 事件僅為附加通知不承擔回傳義務
+    //經wsemi之evEmit派發(R30): 每個訂閱函數皆會被呼叫, 其同步拋錯與回傳之Promise被拒絕者各輸出診斷一次, 不影響本次操作
     //res給複本: 訂閱函數改寫收到之物件不得改變回傳值與其後之事件; 無訂閱者時不複製
     let emitChange = (mode, data, res) => {
-        try {
-            if (ee.listenerCount('change') > 0) {
-                ee.emit('change', mode, data, cloneDeep(res))
-            }
-        }
-        catch (errEmit) {
-            diag('change handler threw', { mode, ...diag.brief(errEmit) }, () => errEmit)
+        if (ee.listenerCount('change') > 0) {
+            evEmit(ee, 'change', [mode, data, cloneDeep(res)], {
+                funError: (errEmit) => diag('change handler threw', { mode, ...diag.brief(errEmit) }, () => errEmit),
+            })
         }
     }
 
-    //emitError, 操作發生錯誤時發出, 錯誤訊息一律轉為字串
+    //emitError, 操作發生錯誤時發出, 錯誤訊息一律轉為字串; 派發同emitChange(R30)
     //正常結果(如查無數據、主鍵未命中、內容相同而未寫入)不得發出, 以免監聽者將常態當異常
     //err為各站點交來之值: 外來值(驅動、後端、使用端程式拋出者)已於接縫(pgClient、pgWait)經outErr遮除憑證, 本套件自身之固定詞彙錯誤原樣; 本函數不再遮罩
     //(其同時收自身之固定詞彙錯誤, 一律遮罩會把固定字串挖空而讓缺口反推短密碼); data為呼叫端輸入, 屬回傳契約
     //「呼叫端給的值不可讀」之拒絕(isReadErr: 入口階段之選項與資料之讀取、判定與複製, 及pk、createTable引數與樣本之讀取)其data引數一律為null(不把不可讀之值交給訂閱函數, 對齊A4);
     //其後之整批拒絕(如invalid id)與逐筆失敗之data不變
     let emitError = (mode, data, err) => {
-        try {
-            ee.emit('error', mode, isReadErr(err) ? null : data, getErrMsg(err))
-        }
-        catch (errEmit) {
-            diag('error handler threw', { mode, ...diag.brief(errEmit) }, () => errEmit)
-        }
+        evEmit(ee, 'error', [mode, isReadErr(err) ? null : data, getErrMsg(err)], {
+            funError: (errEmit) => diag('error handler threw', { mode, ...diag.brief(errEmit) }, () => errEmit),
+        })
     }
 
     //rejectIn, 入口階段(option、data之讀取、判定與複製, 及pk之讀取)之整批性錯誤: 依原失敗通道, error事件恰一次後reject, 不連線、不寫入、不重設快取;
@@ -565,24 +583,9 @@ function WOrmPostgresql(opt = {}) {
         return def
     }
 
-    //hasRows, data(insert、insertBulk、save、del之資料容器)是否有資料: 有效物件、有效陣列, 或唯一元素為沒有自有可列舉欄位之物件之陣列([{}]):
-    //isearr視[{}]為空陣列, 惟其為一列沒有主鍵之資料, 與較長陣列內之同一元素同處置(R27); 不在陣列內之單一{}仍為沒有資料.
-    //讀取時拋錯者回傳false, 由其後之isUnreadableData分辨
-    let hasRows = (data) => {
-        if (iseobj(data) || isearr(data)) {
-            return true
-        }
-        try {
-            return isarr(data) && data.length === 1 && isobj(data[0])
-        }
-        catch (err) {
-            return false
-        }
-    }
-
-    //isUnreadableData, data(insert、insertBulk、save、del之資料容器, createTable之樣本)經判斷函數(hasRows, 即iseobj與isearr)判為無效後之可讀性探針(R19), 回傳true為不可讀:
+    //isUnreadableData, data(insert、insertBulk、save、del之資料容器, createTable之樣本)經判斷函數(hasRows, createTable為iseobj與isearr)判為無效後之可讀性探針(R19), 回傳true為不可讀:
     //已撤銷之Proxy、ownKeys等陷阱拋錯者、Symbol.toStringTag拋錯者、陣列之長度或[0]讀取拋錯者; 探針只置於判斷為無效之後(有效輸入不多讀);
-    //chkReadable不呼叫存取器, isearr所讀之[0]為存取器而拋錯者於此自讀(僅陣列長度為1時)
+    //chkReadable不呼叫存取器, hasRows所讀者(陣列長度為1時為[0]及其標籤、自有鍵)而拋錯者於此再讀一次
     //探針自身之任何拋錯(如Symbol.toStringTag之存取器隨讀取次數才拋錯, chkReadable已回可讀後之再次讀取)亦視為不可讀
     let isUnreadableData = (data) => {
         try {
@@ -597,9 +600,7 @@ function WOrmPostgresql(opt = {}) {
                 return true
             }
 
-            if (Array.isArray(data) && data.length === 1) {
-                data[0] // eslint-disable-line no-unused-expressions
-            }
+            isRow(Array.isArray(data) && data.length === 1 ? data[0] : data)
             return false
         }
         catch (err) {
@@ -607,13 +608,13 @@ function WOrmPostgresql(opt = {}) {
         }
     }
 
-    //cloneInput, 複製呼叫端給的資料(與外部使用數據脫勾; R19之S35、S39, 對齊A3): cloneDeep讀取資料內之成員(id、列之成員、陣列之元素、各欄位值)而拋錯者
-    //(已撤銷之Proxy、拋錯之存取器與陷阱等巢狀不可讀值, 及原型為null之Date、過深之巢狀等無法複製者)一律轉固定詞彙invalid data: must be a readable value而不轉出拋出者之原訊息,
+    //cloneInput, 複製呼叫端給的資料(與外部使用數據脫勾; R19之S35、S39, 對齊A3), 一律回傳陣列(單一物件為長度1者): 讀取資料內之成員(id、列之成員、陣列之元素、各欄位值)而拋錯者
+    //(已撤銷之Proxy、拋錯之存取器與陷阱等巢狀不可讀值, 及原型為null之Date、過深之巢狀、內容已轉移之位元組值等無法複製者)一律轉固定詞彙invalid data: must be a readable value而不轉出拋出者之原訊息,
     //與頂層data不可讀同一通道(由站點之try交rejectIn: error事件恰一次、data引數為null後reject, 不連線、不寫入); 複製處不分辨頂層與巢狀、不分辨拋出之原因;
-    //複製之後讀取複本(如原型上之存取器、繼承之存取器)所拋者不在此列(既有之外來錯誤出口, 見帳本R19已知限制)
+    //複本所繼承之存取器皆已遮蔽, 其後讀取複本不執行呼叫端之程式(R32)
     let cloneInput = (data) => {
         try {
-            return cloneData(data) //含位元組值之內容: 呼叫端於呼叫後改動原值, 不影響存入者(R28 S80)
+            return copyRows(data) //含位元組值之內容: 呼叫端於呼叫後改動原值, 不影響存入者(R28 S80)
         }
         catch (err) {
             throw mkReadErr('data')
@@ -728,7 +729,7 @@ function WOrmPostgresql(opt = {}) {
 
     //clearCache
     function clearCache() {
-        _cache = null
+        _cache.clear()
         cacheGen++
     }
 
@@ -740,13 +741,11 @@ function WOrmPostgresql(opt = {}) {
 
     //getCache
     function getCache(find = {}, order = {}) {
-        if (_cache !== null) {
-            let key = getCacheKey(find, order)
-            if (Object.prototype.hasOwnProperty.call(_cache, key)) {
-                return cloneData(_cache[key]) //與外部使用數據脫勾
-            }
+        if (_cache.size === 0) {
+            return null
         }
-        return null
+        let r = _cache.get(getCacheKey(find, order))
+        return r === undefined ? null : cloneData(r) //與外部使用數據脫勾
     }
 
     //setCache, gen為該次查詢送出之前之世代: 其間快取曾被清除(他呼叫完成寫入)者, 查得之值可能早於該寫入, 不得放進快取(R4)
@@ -754,11 +753,10 @@ function WOrmPostgresql(opt = {}) {
         if (gen !== cacheGen) {
             return
         }
-        if (_cache === null) {
-            _cache = Object.create(null) //null原型: 查找不致命中Object.prototype上被汙染之同名屬性
+        _cache.set(getCacheKey(find, order), cloneData(data)) //與外部使用數據脫勾
+        if (_cache.size > maxCache) {
+            _cache.delete(_cache.keys().next().value)
         }
-        let key = getCacheKey(find, order)
-        _cache[key] = cloneData(data) //與外部使用數據脫勾
     }
 
     //insertBatches, 分批送出插入語句並以交易包覆, 回傳實際插入筆數(returnPk為true者另回傳逐筆結果list), 供insert與insertBulk共用
@@ -782,29 +780,30 @@ function WOrmPostgresql(opt = {}) {
         //於交易之前查詢, 失敗時無須回滾. data只於此函數內更換, 事件之資料仍為原陣列
         if (data.some(needTypes)) {
             let r = await pgRun(client, pgq(`select * from ${quoteTable(cl)} limit 0`, []))
-            let fields = get(r, 'fields', [])
+            let types = columnTypes(get(r, 'fields', []))
             data = data.map((v, k) => {
-                let u = unfitOf(v, fields)
+                let u = unfitOf(v, types)
                 if (u !== null) {
                     throw new Error(getUnfitMsg(u.what, k, u.col))
                 }
-                return jsonArrays(v, fields)
+                return jsonArrays(v, types)
             })
         }
 
-        //nCols, 取各筆欄位數之最大值
-        let nCols = 1
-        data.forEach(function(v) {
-            nCols = Math.max(nCols, size(keys(v)))
-        })
-
-        //nPerBatch
-        let nPerBatch = Math.max(1, Math.floor(65535 / nCols))
-
-        //ltdata, 分批
+        //ltdata, 分批: 一句之每一列皆列出該批各列欄名之聯集(缺者為DEFAULT), 故以列數乘聯集之欄名數不逾65535逐列累計, 令語句長度與綁定參數數皆有上限(R34); 單列恆可自成一批
         let ltdata = []
-        for (let i = 0; i < size(data); i += nPerBatch) {
-            ltdata.push(data.slice(i, i + nPerBatch))
+        let names = new Set()
+        for (let v of data) {
+            let ks = Object.keys(v) //只看自有之鍵: lodash之keys會讀取原型上之constructor
+            let dt = ltdata[ltdata.length - 1]
+            let nCols = names.size + ks.filter((k) => !names.has(k)).length
+            if (dt === undefined || (dt.length + 1) * nCols > 65535) {
+                dt = []
+                ltdata.push(dt)
+                names.clear()
+            }
+            dt.push(v)
+            ks.forEach((k) => names.add(k))
         }
 
         //transaction
@@ -919,7 +918,8 @@ function WOrmPostgresql(opt = {}) {
      * 註: pk未給時採建構時之opt.pk。因insert與save倚賴主鍵之唯一約束達成原子性，
      * 若給予與opt.pk不同之欄位，將建出其餘函數無法正確操作之資料表，故一般應留空或給予相同值。
      * 表名、主鍵名與數據物件之鍵於送出任何語句之前先檢核：鍵與pk須為識別字，表名須為一般名稱、schema.table或完整雙引號名稱，各段名稱至多63位元組(UTF-8，不計引號)，
-     * 不合者以Error('invalid createTable: ...')整批reject(訊息一律為固定詞彙、不回顯值；數據物件本身不是有效物件者為invalid createTable: sample is not an effective object，無效Date為invalid createTable: invalid date value at [<欄位索引>])；表名與欄名一律加雙引號，故區分大小寫
+     * 主鍵名須為數據物件之鍵；
+     * 不合者以Error('invalid createTable: ...')整批reject(訊息一律為固定詞彙、不回顯值；數據物件本身不是有效物件者為invalid createTable: sample is not an effective object，無效Date為invalid createTable: invalid date value at [<欄位索引>]，主鍵名不在數據物件內者為invalid createTable: the primary key must be a key of the sample)；表名與欄名一律加雙引號，故區分大小寫
      * (如{userName:1}建出欄userName，與insert、save、select所用之引用一致，不折為小寫)。DDL以extended協定送出，不可堆疊第二語句。
      * cl、pk引數或數據物件讀取即拋錯(已撤銷之Proxy等，含數據物件之成員為拋錯之存取器、陣列之[0]為拋錯之存取器)者：發1次error事件(data為null)後reject Error('invalid cl|pk|sample: must be a readable value')(不轉出拋出者之文字)，不連線。
      *
@@ -933,7 +933,7 @@ function WOrmPostgresql(opt = {}) {
      *
      * @memberOf WOrmPostgresql
      * @param {String} cl 輸入資料表名字串
-     * @param {String} [pk=opt.pk] 輸入主鍵欄位名字串，預設為建構時之opt.pk
+     * @param {String} [pk=opt.pk] 輸入主鍵欄位名字串，須為數據物件之鍵，預設為建構時之opt.pk
      * @param {Array|Object} arr 輸入數據物件陣列或數據物件
      * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤物件
      */
@@ -1204,6 +1204,7 @@ function WOrmPostgresql(opt = {}) {
      * 主鍵未命中或主鍵值無效(含孤立代理字元或NUL之字串)皆回傳null而不reject，命中之判定基準與insert、save、del內對既有數據之認定一致。
      * 主鍵值之型別與欄位不符時PostgreSQL回報22P02或22007，亦屬主鍵值無效而回傳null。
      * 主鍵值讀取即拋錯(已撤銷之Proxy、Symbol.toStringTag拋錯等)者不同於[可讀而無效]：發1次error事件(data為null)後reject Error('invalid pk: must be a readable value')，不連線。
+     * 主鍵為Date者須為沒有自有屬性之真Date，其他執行環境(如Node之vm)所建者亦可；子類別與帶自有屬性者為無效。
      * 關閉連線失敗之處置同select。
      *
      * @memberOf WOrmPostgresql
@@ -1345,9 +1346,10 @@ function WOrmPostgresql(opt = {}) {
      * 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名(含巢狀、陣列元素)含孤立代理字元者，於連線之前整批reject且不寫入任何一筆，
      * 訊息為固定詞彙、不回顯值(invalid id: <原因> at [data[<k>].<主鍵名>]、invalid data: <原因> at [data[<k>].<路徑>])，k為最小索引之不合格筆。
      * INSERT為手寫參數化SQL，所有值皆以綁定參數送出，物件值(JSONB欄，含帶type鍵者如GeoJSON)由pg序列化為JSON，不被當成子查詢。
-     * data、option或option.returnList讀取即拋錯(已撤銷之Proxy等，含option.returnList為拋錯之存取器、資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.returnList: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入；
+     * data、option或option.returnList讀取即拋錯(已撤銷之Proxy等，含option.returnList為拋錯之存取器、資料內巢狀之不可讀值)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.returnList: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入；
      * 可讀而型別不符者照既有(data回空結果、option.returnList非布林視為false)；沒有資料時仍檢核option。
      * [{}]為一列沒有主鍵之資料，整批reject；不在陣列內之單一{}為沒有資料。
+     * 陣列內有不是物件之元素者，於主鍵之檢核與連線之前整批reject，訊息為invalid data[<k>]: must be an object。
      * 值為undefined之欄視為未給，該欄為其預設值或NULL；JSON欄之物件內值為undefined之鍵不存入，陣列內之undefined存為null。
      * 列之第一層欄位值為Buffer、型別陣列、DataView、ArrayBuffer、SharedArrayBuffer者以其所指之位元組送出：BYTEA欄存入該內容，文字類、JSON、UUID等欄由資料庫依內容存入或拒絕。
      * 陣列於JSON、JSONB欄以JSON存入，於其他型別之欄以PostgreSQL陣列存入。位元組值位於物件或陣列之內者不轉換，存入JSON.stringify之結果。自帶toPostgres之物件為驅動之自訂出口，照其回傳值送出而不檢核。
@@ -1417,7 +1419,7 @@ function WOrmPostgresql(opt = {}) {
             }
         }
 
-        //cloneInput(cloneDeep), 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
+        //cloneInput, 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
         //依原失敗通道(error事件恰一次、data為null後reject, 不連線、不寫入)
         try {
             data = cloneInput(data)
@@ -1427,10 +1429,7 @@ function WOrmPostgresql(opt = {}) {
         }
 
         //check data, 於連線之前對複本檢核(R17): 因主鍵得承載業務語義故不自動補值, 未帶有效主鍵值(含孤立代理字元或NUL之字串)
-        //或資料含孤立代理字元者屬整批性錯誤, 於reject之前發出一次error事件, 不連線亦不寫入任何一筆
-        if (!isarr(data)) {
-            data = [data]
-        }
+        //或資料含孤立代理字元者, 及有元素不是一列者(R31), 屬整批性錯誤, 於reject之前發出一次error事件, 不連線亦不寫入任何一筆
         try {
             data = checkData(data)
         }
@@ -1533,8 +1532,8 @@ function WOrmPostgresql(opt = {}) {
      * 因主鍵得承載業務語義，未帶有效主鍵值時不自動補值，一律以reject回報，
      * 且主鍵檢查於任何寫入之前一次完成，故整批reject時同批之有效筆數亦不會被寫入。
      * 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名含孤立代理字元者，同樣於連線之前整批reject(訊息格式同insert)。
-     * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
-     * [{}]、值為undefined之欄、位元組、陣列、Blob與過長欄名之處置同insert；有位元組或陣列時同樣於交易之前多送一句查詢而須有該表之SELECT權限。
+     * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
+     * 不是物件之元素、[{}]、值為undefined之欄、位元組、陣列、Blob與過長欄名之處置同insert；有位元組或陣列時同樣於交易之前多送一句查詢而須有該表之SELECT權限。
      * 關閉連線失敗與COMMIT無從確認者之處置同insert；COMMIT無從確認者須先查明該批是否已寫入，已寫入者重試會因主鍵衝突整批reject。
      *
      * @memberOf WOrmPostgresql
@@ -1560,7 +1559,7 @@ function WOrmPostgresql(opt = {}) {
             }
         }
 
-        //cloneInput(cloneDeep), 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
+        //cloneInput, 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
         //依原失敗通道(error事件恰一次、data為null後reject, 不連線、不寫入)
         try {
             data = cloneInput(data)
@@ -1570,10 +1569,7 @@ function WOrmPostgresql(opt = {}) {
         }
 
         //check data, 於連線之前對複本檢核(R17): 因主鍵得承載業務語義故不自動補值, 未帶有效主鍵值(含孤立代理字元或NUL之字串)
-        //或資料含孤立代理字元者屬整批性錯誤, 於reject之前發出一次error事件, 不連線亦不寫入任何一筆
-        if (!isarr(data)) {
-            data = [data]
-        }
+        //或資料含孤立代理字元者, 及有元素不是一列者(R31), 屬整批性錯誤, 於reject之前發出一次error事件, 不連線亦不寫入任何一筆
         try {
             data = checkData(data)
         }
@@ -1661,7 +1657,7 @@ function WOrmPostgresql(opt = {}) {
     /**
      * 儲存數據，以主鍵為準更新既有數據，未給之欄位保留
      *
-     * INSERT為手寫參數化SQL，所有值皆以綁定參數送出，物件值(JSONB欄，含帶type鍵者如GeoJSON)由pg序列化為JSON，不被當成子查詢。
+     * INSERT為手寫參數化SQL，所有值皆以綁定參數送出，物件值(含帶type鍵者如GeoJSON)以JSON.stringify序列化，不被當成子查詢。
      * 未開啟autoInsert時以手寫參數化UPDATE更新，所有值皆以綁定參數送出($..$字串亦為字面值)，
      * 且資料鍵須為識別字(含$inc、$custom、引號、點、空白者於任何寫入之前整批reject)。
      * 回傳陣列恆與輸入等長，輸入單一物件亦回傳長度1之陣列。
@@ -1669,10 +1665,13 @@ function WOrmPostgresql(opt = {}) {
      * nInserted與nModified恆同時出現，無對應行為時填0。
      * 給定之欄整個取代現值，不往JSON欄或陣列欄之內容合併；值為undefined之欄視為未給，保留現值且不參與比對，新增之列則為其預設值或NULL。
      * 只比對給定之欄，且以存入後之內容(經該欄型別轉換者，如日期字串、NUMERIC(p,s)之捨入、JSON)判定，皆與現值相同者nModified為0。
+     * JSON、JSONB欄之物件與陣列於一次save只以JSON.stringify序列化1次(值帶toJSON者只呼叫1次)，與現值之比較及送出皆用該份文字：JSONB欄之鍵順序不同者為相同；JSON欄保留鍵之順序，故順序不同者為有變更而寫入；
+     * 空白與數字之寫法(如1.0與1)不視為變更。值自帶toPostgres者照其回傳值送出，不於送出之前比較。
      * JSON、JSONB欄之字串為JSON文字，一律送出由資料庫比對。
      * 內容相同者不更新該列；惟autoInsert為false而須經資料庫轉換才知相同者，nModified為0但UPDATE已執行(UPDATE觸發器會觸發)。
      * 同批內同一主鍵出現多次者依輸入次序套用，以最後一筆為準，較後者未給之欄保留較前者所寫之值。
      * [{}]為一列沒有主鍵之資料，整批reject；不在陣列內之單一{}為沒有資料，回傳空陣列。沒有資料時仍檢核option。
+     * 陣列內有不是物件之元素者，於主鍵之檢核與連線之前整批reject，訊息為invalid data[<k>]: must be an object。
      * 因主鍵得承載業務語義，未帶有效主鍵值(未給、型別不符)時不自動補值，一律以reject回報整批。
      * 主鍵字串含孤立代理字元或NUL，或資料之字串值與鍵名(含巢狀、陣列元素)含孤立代理字元、寫入之頂層鍵含NUL者，於連線之前檢出，
      * 該筆回ok:0(n為1、nInserted與nModified為0，沿用save逐筆失敗之既有形狀)與err(invalid id|data: <原因> at [data[<k>]...]，固定詞彙、不回顯值)且不送查詢，
@@ -1680,7 +1679,7 @@ function WOrmPostgresql(opt = {}) {
      * 列之第一層欄位值為位元組或陣列者，存入之內容與不可存入之判準同insert；各欄型別取自每筆寫入前讀取現值之查詢，不另送語句。該查詢恆送出，故恆須有該表之SELECT權限。
      * 不可存入之值與逾63位元組之欄名只使該筆回ok:0與err(訊息同insert)，不送寫入語句，同批其他筆照常；未開啟autoInsert時，過長之欄名同其他非識別字之鍵，整批reject。
      * 寫入途中發出之事件(逐筆失敗之error、逐筆新增之change)所帶之列為獨立之複本，訂閱函數改動其內容(含Buffer)不影響存入者。
-     * data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋錯之存取器、資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.autoInsert: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
+     * data或option讀取即拋錯(已撤銷之Proxy等，含option.autoInsert為拋錯之存取器、資料內巢狀之不可讀值)者不被當成空輸入或未給：發1次error事件(data為null)後reject Error('invalid data|option|option.autoInsert: must be a readable value')(不轉出拋出者之文字)，不連線、不寫入。
      * 關閉連線失敗者不影響結果：整批未失敗者仍resolve逐筆結果並發change事件，整批失敗者仍以原錯誤reject；關閉之失敗走診斷輸出(標籤client end failed)。
      * 各筆自行提交、不包交易：整批reject時其前各筆可能已寫入。err為'query timeout'之筆結果不明(可能已寫入)，其餘ok:0之筆確定未寫入。
      *
@@ -1702,7 +1701,7 @@ function WOrmPostgresql(opt = {}) {
             return rejectIn('save', mkReadErr('data'))
         }
 
-        //cloneInput(cloneDeep), 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
+        //cloneInput, 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
         //依原失敗通道(error事件恰一次、data為null後reject, 不連線、不寫入); 沒有資料者不使用data, 不須複製
         if (bRows) {
             try {
@@ -1730,19 +1729,16 @@ function WOrmPostgresql(opt = {}) {
 
         //check data, 於連線之前對複本檢核(R17): 主鍵含孤立代理字元或NUL之字串, 或資料含孤立代理字元者, 該筆回ok:0與err(固定詞彙, 不回顯值)且不送查詢,
         //同批其他筆照常; 未帶有效主鍵(未給、型別不符)屬T6之整批性錯誤, 未開啟autoInsert時有效筆之資料鍵須為識別字, 不合者亦為整批性錯誤,
-        //整批性錯誤以最小索引者為準, 於reject之前發出一次error事件, 不連線亦不寫入任何一筆; pks為檢核當下所讀之主鍵值, 其後逐筆使用同一份
-        if (!isarr(data)) {
-            data = [data]
-        }
+        //有元素不是一列者亦同(R31, 先於其他檢核); 整批性錯誤以最小索引者為準, 於reject之前發出一次error事件, 不連線亦不寫入任何一筆; pks為檢核當下所讀之主鍵值, 其後逐筆使用同一份
         let rowErrs = null
         let pks = null
         try {
+            assertRows(data)
             rowErrs = []
             pks = []
             for (let k = 0; k < data.length; k++) {
                 let v = data[k]
-                let c = cloneInput(v) //同checkData: 檢核複本經cloneInput, 拋錯者轉固定詞彙invalid data(對齊A3)
-                let e = rowErrOf(v, c, k, !autoInsert)
+                let e = rowErrOf(v, k, !autoInsert)
                 if (e !== null && !e.perRow) {
                     throw new Error(e.msg)
                 }
@@ -1815,11 +1811,11 @@ function WOrmPostgresql(opt = {}) {
                 //pkv, 只讀自有主鍵(已於連線之前檢核)
                 let pkv = pks[k]
 
-                //cols, 待寫入之欄(不含主鍵與值為undefined者)
+                //row, 待寫入之列; cols, 待寫入之欄(不含主鍵與值為undefined者)
+                let row = v
                 let cols = ownData(v)
 
-                //fields, 資料表各欄(驅動查詢結果之fields); _v, 現值; isKnown, 待寫入之欄是否皆為資料表既有之欄; isSame, 待寫入之各欄存入後是否皆與現值相同
-                let fields = []
+                //_v, 現值; isKnown, 待寫入之欄是否皆為資料表既有之欄; isSame, 待寫入之各欄存入後是否皆與現值相同
                 let _v = null
                 let isKnown = false
                 let isSame = false
@@ -1835,11 +1831,11 @@ function WOrmPostgresql(opt = {}) {
                     let r = await pgRun(client, pgq(mr.query, mr.values))
                     // console.log('r', r)
 
-                    //fields, 查無該列者亦有
-                    fields = get(r, 'fields', [])
+                    //types, 各欄之型別, 查無該列者亦有
+                    let types = columnTypes(get(r, 'fields', []))
 
                     //check, 會存成他值者為該筆失敗, 不送寫入語句(R28)
-                    let u = unfitOf(cols, fields)
+                    let u = unfitOf(cols, types)
                     if (u !== null) {
 
                         //rest
@@ -1865,12 +1861,18 @@ function WOrmPostgresql(opt = {}) {
                     _v = get(rows, 0, null)
                     // console.log('_v', _v)
 
+                    //row, cols, JSON欄之物件與陣列序列化恰一次, 比對與送出皆用同一份文字(R33); 不寫入者(查無該列且未開啟autoInsert)不序列化
+                    if (iseobj(_v) || autoInsert) {
+                        row = jsonTexts(v, types)
+                        cols = ownData(row)
+                    }
+
                     //isSame, [內容相同]之判定基準為[待寫入物件合併進現值後與現值相同], 非[待寫入物件與現值全等], 故只比待寫入之欄;
                     //合併採淺層覆蓋, 與後端整欄取代之寫入行為一致; 資料表沒有之欄視為不同, 送出語句由資料庫回報
                     if (iseobj(_v)) {
                         let ks = keys(cols)
                         isKnown = ks.every((c) => Object.prototype.hasOwnProperty.call(_v, c))
-                        isSame = isKnown && ks.every((c) => isSameStored(cols[c], _v[c], get(fields.find((f) => f.name === c), 'dataTypeID')))
+                        isSame = isKnown && ks.every((c) => isSameStored(cols[c], _v[c], types.get(c)))
                     }
 
                 }
@@ -1927,7 +1929,7 @@ function WOrmPostgresql(opt = {}) {
                     //存入後之內容與現值相同者由資料庫於同一語句內判定而不更新(R26): 型別轉換後才相同者(日期字串、NUMERIC之小數位數等)無從於預讀時判定
                     let mr = null
                     try {
-                        mr = genUpsert(cl, pkName, jsonArrays(v, fields))
+                        mr = genUpsert(cl, pkName, row)
                     }
                     catch (err) {
 
@@ -2022,7 +2024,7 @@ function WOrmPostgresql(opt = {}) {
 
                     //mr, 手寫參數化UPDATE, 所有值皆以綁定參數送出(見cvWrite之genUpdate);
                     //欄名鍵已於連線之前(checkKeys)檢核為識別字; 必有待寫入之欄: 沒有者已於前述視為內容相同而回傳
-                    let mr = genUpdate(cl, pkName, cleanPk(pkv), jsonArrays(cols, fields), isKnown)
+                    let mr = genUpdate(cl, pkName, cleanPk(pkv), cols, isKnown)
                     // console.log('mr', mr)
                     // console.log('mr.query', mr.query)
                     // console.log('mr.values', mr.values)
@@ -2132,9 +2134,9 @@ function WOrmPostgresql(opt = {}) {
      *
      * 回傳陣列恆與輸入等長，各筆之n與nDeleted皆為主鍵命中筆數，值為0或1，未命中為0且屬正常結果。
      * 判斷某筆是否真的被刪除一律以nDeleted為準。
-     * 未帶有效主鍵值(含主鍵字串含孤立代理字元或NUL，以及[{}])者為該筆之輸入問題，回ok:0與err(invalid id: <原因> at [data[<k>].<主鍵名>]，固定詞彙、不回顯值)且不送查詢，不中斷其餘筆數，
+     * 未帶有效主鍵值(含主鍵字串含孤立代理字元或NUL，以及[{}]與不是物件之元素)者為該筆之輸入問題，回ok:0與err(invalid id: <原因> at [data[<k>].<主鍵名>]，固定詞彙、不回顯值)且不送查詢，不中斷其餘筆數，
      * 以此與[主鍵未命中]之ok:1區辨。
-     * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值於複製階段拋錯)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不送任何查詢。
+     * data讀取即拋錯(已撤銷之Proxy等，含資料內巢狀之不可讀值)者不被當成空輸入：發1次error事件(data為null)後reject Error('invalid data: must be a readable value')(不轉出拋出者之文字)，不連線、不送任何查詢。
      * 關閉連線失敗者不影響結果：整批未失敗者仍resolve逐筆結果並發change事件，整批失敗者仍以原錯誤reject；關閉之失敗走診斷輸出(標籤client end failed)。
      * 某筆無回應(err為'query timeout')或連線中斷者，該筆結果不明(可能已刪除)，其後各筆未送出而皆回ok:0；刪除可安全重試。
      *
@@ -2157,7 +2159,7 @@ function WOrmPostgresql(opt = {}) {
             return []
         }
 
-        //cloneInput(cloneDeep), 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
+        //cloneInput, 與外部使用數據脫勾; 呼叫端物件之getter/Proxy拋錯(巢狀不可讀值)屬整批性錯誤, 轉固定詞彙invalid data: must be a readable value,
         //依原失敗通道(error事件恰一次、data為null後reject, 不連線、不送任何查詢)
         try {
             data = cloneInput(data)
@@ -2168,11 +2170,8 @@ function WOrmPostgresql(opt = {}) {
 
         //check pk, 於連線之前對複本檢核(R17): 逐筆處置, 主鍵無效(缺主鍵、含孤立代理字元或NUL之字串等)者該筆回ok:0與err(固定詞彙, 不回顯值)且不送查詢,
         //同批其他筆照常; pks為檢核當下所讀之主鍵值快照(只讀自有可列舉屬性, 繼承值視為缺主鍵, R10; Date已重建為新Date), 其後逐筆使用同一份,
-        //故事件回呼改動事件所帶之數據(含其中之Date主鍵)不影響其後各筆刪除之列
-        if (!isarr(data)) {
-            data = [data]
-        }
-        let reasons = map(data, (v) => idReasonOf(ownPk(v)))
+        //故事件回呼改動事件所帶之數據(含其中之Date主鍵)不影響其後各筆刪除之列; 不是一列之元素視為缺主鍵(R31)
+        let reasons = map(data, (v) => idReasonOf(isRow(v) ? ownPk(v) : undefined))
         let pks = map(data, (v) => pkSnapshot(v))
 
         //client, 全批皆已於連線之前判定為逐筆失敗者(無任何待處理之筆)無須連線: 逐筆結果與事件不因資料庫是否可連線而異;

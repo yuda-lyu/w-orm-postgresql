@@ -2,7 +2,7 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證),**只記現況、不寫過程**(過程寫入 `sgud/exp/experience.md`);藍圖(程式碼須長成什麼樣)在 `sgud/rule/rulebook.md`.接續工作先讀本檔.
 
-- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.128`(目前安裝 1.9.128;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
+- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.129`(目前安裝 1.9.129;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
 - 全部測試:`npm test`;各 `api-` 檔自建 docker 容器(`test/tools/pgContainer.mjs` 之 `PORTS` 登錄,埠序號 0–9 已全用〔8 為 `worm-test-pg-clienterr`、9 為 `worm-test-pg-returnlist`,埠 8451–8460〕,再增須擴 `PORT_COUNT`),不動使用者既有容器 `postgresql-worm`、`mssql-worm`.
 
 ## 功能現況
@@ -17,8 +17,12 @@
 | **一批之列、`undefined` 欄、`save` 之內容相同**(統一規格 2026-12-26 增訂:`[{}]` 為一列沒有主鍵之資料;空批仍檢核 `option`;同批同主鍵依序套用;`undefined` 欄視為未給;`nModified` 以存入後之內容判定,由資料庫以記錄比對,相同者不執行更新;給定之欄整個取代現值) | R26(S65–S67)、R27(S68–S71)、B73–B76 | `unit-rowinput`、`api-write-safety`、`unit-cvwrite`、`unit-readable-probe`、`unit-cache-race` | **完成(2026-12-26),待主控複審與發布** |
 | **位元組值、Blob、JSON 欄收到陣列**(列之第一層欄位值:`ArrayBuffer`、`SharedArrayBuffer` 換為同一段記憶體之 Buffer 再送出與比對;`Blob`、`File` 以固定詞彙拒絕;`json`、`jsonb` 欄之陣列以 JSON 文字送出,欄位型別只在有陣列值時於同一連線多查一句;`json`、`jsonb` 欄之字串一律送出,由資料庫判定) | R28(S72–S74)、R26、B77–B80 | `unit-rowinput`、`unit-cvwrite`、`unit-diagerr`(F7b)、`api-write-safety`〈write: bytes, Blob, and arrays in JSON columns (R28)〉 | **完成(2026-12-26),待主控複審與發布** |
 | **數值、日期、時間、布林欄之位元組值,`BYTEA` 欄之陣列:明確失敗**(原由伺服器依該型別之內部格式解讀,長度恰合者靜默存成他值;`invalid data: bytes can not be stored at [data[k].<欄>]`、`invalid data: an array can not be stored at [data[k].<欄>]`,`Blob` 之訊息亦同此格式;逾 63 位元組之資料鍵明確失敗;寫入途中之事件所帶之列為獨立之複本;有位元組值之 `insert`、`insertBulk` 於同一連線多查一句欄位型別,與陣列值共用) | R28(S75–S79)、B81–B84 | `unit-rowinput`、`unit-sqlbuild`、`api-write-safety`〈write: bytes, Blob, and arrays in JSON columns (R28)〉 | **完成(2026-12-27;晚於 1.0.110),待主控複審與發布**;不檢核之型別見 R28 已知限制③④ |
-| **快取不放回舊值**(op1534:`cacheGen` 世代計數;`save`、`del` 逐筆事件之前即清快取) | R4 | `unit-cache-race`(G1–G4) | **完成(2026-12-24 op1534),待主控複審與發布** |
-| **`createTable` 型別推定**(pg1205:int32 外 int64 內〔開區間,不含 ±2^63;`String(-(2**63))` 為 `-9223372036854776000` 逾 int64 下界〕`BIGINT`;逾 int64〔含 ±2^63〕、±Infinity、NaN、非整數 `DOUBLE PRECISION`;真 Date `TIMESTAMPTZ`〔無效 Date 於 createTable 即 `invalid createTable: invalid date value at [i]`〕;ISO 字串須為實際存在之時刻才 `TIMESTAMPTZ`,其餘字串 `TEXT`;BIGINT 讀回為字串) | R21 | `unit-createtable-types`(Y1–Y6)、`api-returnlist-pk`(T1 型別對照真資料庫) | **完成(2026-12-15),待主控複審與發布**;README〈`createTable` column types〉已載 |
+| **快取不放回舊值**(op1534:`cacheGen` 世代計數;`save`、`del` 逐筆事件之前即清快取);每個實例最多 100 組,超過者移除最早放入者 | R4 | `unit-cache-race`(G1–G4)、`unit-workload` | 完成(上限為 2026-12-29) |
+| `change`、`error` 經 wsemi `evEmit` 派發:每個訂閱函數皆被呼叫,拋錯與 `async` 拒絕各輸出一次診斷 | R30 | `unit-eventsend` | 完成(2026-12-29) |
+| 批次之元素須為物件,否則整批拒絕;原型上之存取器不執行;他領域之內建值同本領域(含 `Date` 主鍵);呼叫當下之快照 | R31、R32、R35、R5 | `unit-rowshape`、`unit-copyrows`、`api-write-safety` | 完成(2026-12-29) |
+| `save` 之 JSON 欄:序列化恰一次,比較與送出為同一份文字;`json` 比文字,`jsonb` 不看鍵順序 | R33 | `unit-jsoncol`、`api-write-safety` | 完成(2026-12-29) |
+| 工作量與欄數、列數成正比:欄型別對照表只建一次,分批以列數與欄名聯集之乘積累計 | R34 | `unit-workload` | 完成(2026-12-29) |
+| **`createTable` 型別推定**(pg1205:int32 外 int64 內〔開區間,不含 ±2^63;`String(-(2**63))` 為 `-9223372036854776000` 逾 int64 下界〕`BIGINT`;逾 int64〔含 ±2^63〕、±Infinity、NaN、非整數 `DOUBLE PRECISION`;真 Date `TIMESTAMPTZ`〔無效 Date 於 createTable 即 `invalid createTable: invalid date value at [i]`〕;ISO 字串須為實際存在之時刻才 `TIMESTAMPTZ`,其餘字串 `TEXT`;BIGINT 讀回為字串;主鍵名須為樣本之鍵,否則連線前拒絕) | R21、R9 | `unit-createtable-types`(Y1–Y7)、`api-returnlist-pk`(T1 型別對照真資料庫) | **完成(2026-12-15),待主控複審與發布**;README〈`createTable` column types〉已載 |
 | **訊息不回顯呼叫端輸入**(pg1205:`obj[<值>] is not an effective object` → `invalid createTable: sample is not an effective object`;`can not select by find|pk[…]` → `can not select by find|pk`;欄名與運算子名之定位資訊維持) | R22 | `unit-createtable-types`(Y5)、`unit-diagerr`、`unit-readable-align`、`unit-readable-probe`、`test/tools/diagGolden.json`(4 字串改為固定詞彙,意圖內之變化) | **完成(2026-12-15),待主控複審與發布** |
 | **`order` 之一般物件判定改用 wsemi `isPlainObj`**(第 789 項,2026-12-01;自寫匯出 `isPlainObject` 已刪;只看原型〔含他 realm〕、不讀 `Symbol.toStringTag`、不觸發 `get`;7 種非常規 `order` 行為改變,見 R3、B58–B60) | R3、R19 已知限制 6、S43 | `unit-cvfind`〈cvOrder: the plain-object judgment is wsemi isPlainObj〉、`unit-readable-align` A2(改斷言)、`api-find-whitelist` S10(陷阱鉤子改為任何讀取) | **完成(2026-12-01),待主控複審與發布**;README〈Breaking changes (`order` judged by its prototype)〉已載 |
 | 主鍵值(只讀自有屬性)、寫入路徑、DDL/ON CONFLICT/RETURNING 引用 | R5、R7、R9、R10、R8 | `api-write-safety`、`api-postgresql`、`unit-cvwrite` | 完成 |
@@ -57,6 +61,14 @@
 - **`save` 之更新不偵測他人之改動**(同一列同一欄後寫者勝,無版本欄比對)、**`del`、`save` 逐筆之 `err` 只有文字而無 `code`**:為現行契約,README〈Timeouts, retries and concurrent calls〉已載;是否擴充屬另案.
 
 ## 最近一次驗證
+
+事件發送、資料複製、輸入形狀與 JSON 欄(kc1775,2026-12-29;R4、R5、R9、R30～R35;wsemi 1.9.129):
+
+- 全套(全部 34 檔逐檔執行,含需 docker 之 `api-` 檔):6098 passing/0 failing/610 pending.
+- 修前紅(改前 `src` 搭現行 6 個測試檔)208 案;43 處改動逐處改回皆有案轉紅.
+- 改前改後對拍(真 PostgreSQL,480 次隨機操作):回傳值、事件、資料庫內容 0 處不同.
+- 變異檢查(改動行,抽樣 200 項)殺 189;其餘 11 項為補案 5(重跑皆被殺)、等價 5、走到變異處而懸置 1.
+- 打包後之檔重跑 7 個單元檔 752 passing.外部相依多出 Node 內建之 `util`,已列入 `toolg/gDistRollup.mjs` 之 `globals` 與 `external`(2026-12-29),編譯無警告.
 
 決定儲存位置之設定(ob1681、修正輪 ob1681b 與收尾輪 pg3,2026-12-27;R29;wsemi 1.9.128):
 
