@@ -1,0 +1,56 @@
+# 規則帳本:規格句編號(S、W)
+
+本檔為 `rulebook.md` 之分冊(2026-12-30 起,只搬移),總說明與索引見該檔.內文之「本檔」「上節」「下表」等為拆分前之說法,所引之條號與節依索引找到所在之檔.
+
+- 規格句編號(測試以此標註):
+  - S1 同一 find 於 select 命中之數據,即 delAll 刪除之數據.
+  - S2 不支援之運算子與無法轉譯之值必須 reject(整批性錯誤),不得靜默忽略、改變語意或擴大刪除範圍.
+  - S3 恆真恆假須明確,不得因條件清單恰為空或某值為 `undefined` 而成為刪全表(`{}` 或未給 find 刻意為全部者除外).
+  - S4 受支援運算子之既有語意不變.
+  - S5 reject 時資料不變,於 reject 前發 1 次 `error` 事件,reject 之值為 `Error` 且訊息含 `invalid find`(order 為 `invalid order`).
+  - S6 以主鍵值構成之條件(selectByPk、del、save)不得因主鍵值為 `$..$` 字串而命中全部:`$..$` 字串為**一般字面值**(綁定參數),作用於「該字面主鍵之列」(text 主鍵表),於其他主鍵型別為與一般字串相同之型別錯(run02,R4,C11).
+  - S7 order 僅接受 `asc|desc`(可接 `nulls first|last`).
+  - S8 useCache 下檢核不被快取繞過;快取鍵不因不同型別之值而混同.
+  - W1 insert、insertBulk、save 之值(含物件、帶 `type` 屬性之物件/Date/陣列/Buffer)一律以綁定參數寫入(物件由 pg 序列化為 JSON),不被當成子查詢,不得跨表讀取.
+  - W2 `save(…,{autoInsert:false})` 之 UPDATE 以綁定參數寫入字面值(`$..$` 字串、資料鍵 `$inc/$dec/$custom` 不得生效);非識別字之欄名鍵整批 reject.
+  - W3 包裝物件(`Object(5)` 等)、非 Date 物件、含 NUL 或孤立代理字元之字串為無效主鍵值;Date 主鍵以內部槽重建(`cleanPk`)後才組成條件.首尾皆 `$` 之字串**不再是**無效主鍵值(S6、R4).
+  - W4 `createTable` 之欄名鍵、主鍵名須為識別字,表名須為「經 `quoteTable` 引用後僅由雙引號識別字構成」者;不合者於送出任何語句之前整批 reject(訊息不回顯該值);DDL 以雙引號引用表名與欄名(與 INSERT/UPDATE/find 一致),並經 `pgq`(extended 協定)送出,不可堆疊第二語句.
+  - W5 `save`(autoInsert:true)之 `ON CONFLICT … DO UPDATE SET` 僅含「在 INSERT 欄單中(值非 `undefined`)且非主鍵」之欄,欄名與 INSERT 同法引用;值為 `undefined` 之鍵不更動既有欄、不被引用(與 autoInsert:false 之 UPDATE 一致);無可更新欄時 `DO NOTHING`.
+  - W6 `opt.pk` 於建構時須為識別字(不合者建構拋 `Error`,訊息 `invalid opt.pk`,不回顯值);`ON CONFLICT (…)`、`RETURNING …` 之主鍵名一律引用.
+  - W7 INSERT 資料鍵(值非 `undefined` 者)含 NUL 或孤立代理字元 → `Error('invalid data key: …')`(不回顯該鍵、不送出該語句):insert/insertBulk 整批 reject(交易回滾,無寫入),save(autoInsert:true)該筆 `ok:0`.(第 66 項起:孤立代理鍵〔不論值是否 `undefined`〕先由 wsemi `chkOrmData` 於連線前拒收,訊息為 `invalid data: string contains lone surrogate at [data[k].<invalid key>]`;本條之 `invalid data key` 實際只對 NUL 鍵生效,對孤立代理鍵為縱深防禦,`unit-wellformed`、`unit-cvwrite` 直測.)
+  - W8 主鍵只讀**自有可列舉**屬性:insert、insertBulk、save、del 對資料之主鍵(`checkData`、`save`、`del`)皆不讀繼承值;缺自有主鍵者依各函數既有「缺主鍵」語意處置(insert/insertBulk/save 整批 reject `invalid id: primary key is missing at [data[i].<pk>]`;del 該筆 `ok:0`,`err` 同詞彙;第 66 項起訊息不回顯值,見 R17),繼承值不得作用於任何列.
+  - S9 find 只支援系列白名單(dspec〈一之三〉):頂層 `undefined`/`{}` 為全部;欄位等值 `{欄:純量|null}`;欄位運算子 `$eq $ne $gt $gte $lt $lte`(純量)、`$in $nin`(純量陣列);文件層 `$and $or`;其餘一律整批 reject(S2 之具體化).形狀檢核之唯一擁有者是 wsemi 的 `cvOrmFind`(R11),本套件不重寫形狀規則.
+  - S10 檢查之值即使用之值:`cvFind` 之後一律只用檢核後之全新 null 原型複本與由其導出之 IR(含快取鍵、建句),不再讀呼叫端原物件.
+  - S11 壞 find 於送出任何 SQL 之前 reject:不建立 `pg.Client`、不連線、不查詢(select、delAll 皆然).
+  - S12 布林 `$ne` 為 SQL 三值,與其他型別一致(`{ok:{$ne:true}}` 不含 `ok IS NULL` 之列;SQL 為 `IS FALSE`).
+  - S13 首尾皆 `$` 之字串(原為 mongo-sql 之欄引用語法)於**所有**比較運算子(等值、`$eq`、`$ne`、`$gt $gte $lt $lte`、`$in`、`$nin`)與主鍵值皆為字面值(綁定參數),不具欄引用義,與表名無關(run02,R4/R5,C1/C8/C11).
+  - S14 JSON 取值鍵(`欄->k`、`欄->>k`、`欄#>k`、`欄#>>k`)與 `::型別` 轉型鍵不是合法欄名鍵(reject);find 自第 33 項批 1 起,order 自 run02 起亦然(S16).
+  - S15 欄名解析 fail-closed(第 76 項):欄名一律**未限定**引用且表加固定別名 `"$t"`,故錯拼欄名即使恰為 PG 函數名(`concat`、`to_json`…)或與表名同名,PG 回報欄不存在(42703),條件不得對整列求值而成立;PG 保證不可建立同名欄之 6 個系統欄名(`ctid tableoid xmin xmax cmin cmax`)於 find、order、`opt.pk`、`save(…, {autoInsert:false})` 之 UPDATE 資料鍵與 `createTable` 欄名一律 reject;`insert`/`insertBulk`/`save(autoInsert:true)` 之資料鍵不預先拒收系統欄(寫入路徑無「條件變寬」之危險,由 PG 回報,R13;外審 sol F07 指出此句原與 R13 不符).
+  - S16 order 鍵與 find 同文法:僅識別字(含 63 bytes 與系統欄檢核);`->` `->>` `#>` `#>>` `::` 一律 reject(`invalid order: unsupported column name [..] at [order.<鍵>]`);方向/nulls 為固定字面值(R3).
+  - S17 建句 fail-closed:`select`/`delAll` 之 SQL 於 `new PgClient` 之前建構並經 `verifySql`(詞彙序列與值逐一比對)驗證,建句途中之任何例外(含 knex 內部)轉為固定格式 `invalid find|order: internal statement check failed (statement check): … at [find|order]`,不洩漏內部訊息;不改動全域 `Object.prototype`/`Array.prototype`(R12).
+  - S18 IR 契約(wsemi `lowerFind` 檔頭即契約,已自本套件移入 wsemi ≥ 1.9.25〔第 94 項①〕,契約表為 wsemi `_lowerFindCases`):六種節點、單項展開與同型攤平、`maxParams` 必填、葉節點帶來源路徑 `p`、`in{vs:[]}` 不得影響結果集(R14).
+  - S19 測試容器收尾連同匿名 volume 移除(`docker rm -f -v`),埠固定、表外名稱 throw(R15).
+  - S20 字串良構(第 66 項批 1e,R17):主鍵字串含孤立代理字元或 NUL → 無效;寫入資料之字串值與鍵名(含巢狀、陣列元素、Map/Set 等 wsemi `chkOrmData` 走訪者)含孤立代理字元 → 無效(值之 NUL 不屬共用檢核);`opt.url`、`opt.db`、`opt.cl` 含孤立代理字元或 NUL → 建構即 `throw Error('invalid opt.<名>: <原因>')`.判定由 wsemi `chkOrmStr`/`chkOrmData` 單一擁有,本套件不得有私有複本.
+  - S21 處置同形:`insert`/`insertBulk` 整批 reject、不寫任何一筆、reject 前發 1 次 `error`;`save` 對良構性問題(主鍵字串孤立代理/NUL,資料孤立代理)該筆 `{n:1,nInserted:0,nModified:0,ok:0,err}`、同批其他筆照常、每筆失敗發 1 次 `error`(原為整批 reject,D5);`save` 對未帶有效主鍵(未給、型別不符)與 `autoInsert:false` 之欄名不合文法仍為整批 reject(統一規格 T6、W2);`del` 該筆 `{n:0,nDeleted:0,ok:0,err}`;`selectByPk` 回 `null`.
+  - S22 檢查之值即使用之值、且先於連線:檢核作用於 `cloneDeep` 之複本,於 `new PgClient` 之前完成(insert、insertBulk、save、del 皆然);`save`/`del` 檢核當下讀取之主鍵值(`pks`)於其後逐筆使用同一份;`save`/`del` 逐筆迴圈取批次索引(`pmSeries` 回呼第二參數).
+  - S23 錯誤訊息固定詞彙、不回顯值:`invalid id: <原因> at [data[<k>].<主鍵名>]`、`invalid data: <原因> at [data[<k>].<路徑>]`、`invalid opt.<名>: <原因>`;原因取 wsemi(`string contains lone surrogate`、`string contains NUL`、`not a string`)加本套件主鍵專屬之 `primary key is missing`、`string is empty`、`unsupported primary key value`;k 為最小索引之不合格筆(同一筆主鍵先於資料,同一物件鍵名先於值).
+  - S24 本套件無 `autoGenPk`(主鍵從不補值),檢核不隨任何設定改變(案例表以 `autoGenPk:false` 再跑一輪證明).
+  - S25 既有資料不遷移(D8);PostgreSQL 以 UTF-8 儲存,過去寫入之孤立代理已被改寫為 U+FFFD,無從還原(README 載明檢出與清除).排序規則弱相等(mssql/Jet)與本套件無關.
+  - S26 診斷輸出預設只含固定標籤與不含個資之摘要(資料值、id、使用者識別、錯誤原文、連線憑證皆不出現),所有輸出經 wsemi 之 `getDiag`(R18;第 161 項起,原 `src/getDiag.mjs` 已刪).
+  - S27 `opt.logDetail`(`true` 才生效,輸出 `console.log(label, 遮罩後細節)`)與 `opt.funLog(label, safe, detail)`(取代 console)之語意比照 w-serv-orm;型別錯誤者忽略並用預設;選項於建構時成快照(R18).
+  - S28 連線字串與帳密於任何診斷輸出一律以 `***` 遮罩;無憑證之值其 resolve/reject、事件 payload 與時機不變(以修改前 HEAD 產生之 `diagGolden.json` 逐項比對,R18).
+  - S29 對外錯誤值(reject、`error` 事件之訊息、`save`/`del` 逐筆 `err`)不含連線憑證:外來值經 `diag.err`,含憑證者為遮罩副本、無憑證者原物件,其文字取自原值再遮罩;本套件自身之固定詞彙錯誤不遮(R18;依 dspec〈診斷輸出與遮罩〉D3).
+  - S30 驅動呼叫經單一接縫(`pgClient`、`pgConnect`、`pgRun`、`pgEnd`),接縫外不得直接呼叫 `new PgClient`、`client.connect|query|end`(R18).
+  - S31 主鍵「未帶」(undefined、null、`''`、鍵不存在)與「給了而無效」(包裝物件、物件、陣列、Symbol、BigInt、NaN、無效 Date、函數、Map、Buffer 等)一律拒絕,不補值、不換值(本套件無 autoGenPk,不隨任何設定改變):insert/insertBulk/save 整批 reject 且 error 事件恰一次,del 該筆 `ok:0`,selectByPk 回 `null`,皆不連線.型別化主鍵(number〔非 NaN,含 ±Infinity〕、boolean、真 Date)為有效值並原樣交給驅動(number、Date 為綁定參數;布林於 WHERE 為 `IS TRUE|IS FALSE` 字面值、於 INSERT 為綁定參數)(PG 欄位型別化;與字串 id 型 ORM 之偏離,見 R19 規則 6)(第 557 項,R19).
+  - S32 讀取即拋錯之輸入依原失敗通道拒絕:資料容器(insert/insertBulk/save/del 之 data、createTable 之樣本)、選項(建構 opt 與成員、option 與 `option.returnList`)、selectByPk 之 pk、order、createTable 之 `cl` 與 `pk` 引數,於判斷函數回 false 之後以 wsemi `chkReadable` 分辨「不可讀」與「可讀而型別不符」;不可讀者:寫入入口與 selectByPk 為 error 事件恰一次後 reject(不連線、不寫入),建構為同步 throw;訊息固定詞彙 `invalid <名稱>: must be a readable value`(不含原例外文字與值)(R19).
+  - S33 可讀而型別不符者照既有處理(`insert(5)` 回空結果、`opt.useCache` 為 5 用預設、`option.returnList` 非布林為 false、`selectByPk` 無效主鍵回 null),行為不變(R19);`opt` 與 `opt.url|db|cl` 除外,給了而無效者拒絕(S81、S82,R29).
+  - S34 入口階段拒絕之 error 事件,`data` 引數為 `null`(不把不可讀之值交給訂閱函數)(R19).
+  - S35 容器可讀而成員為拋錯之存取器(chkReadable 不呼叫存取器;建構 `opt.<鍵>`、`option.returnList`／`option.autoInsert`、createTable 樣本之成員與陣列 `[0]`),及資料內巢狀之不可讀值於複製階段(`cloneDeep` 拋錯)(第 557 項對齊輪 A2、A3,2026-11-20 改:原為「維持原錯誤文字／原訊息」):一律轉固定詞彙 `invalid opt.<鍵>|option.<鍵>|sample|data: must be a readable value`,**不轉出存取器或陷阱拋出之文字**,走原通道(R19).
+  - S36 `selectByPk` 之不可讀 pk reject(error 事件恰一次);可讀而無效者回 `null`(R19).
+  - S37 探針置於判斷函數回 false 之後(有效輸入不多讀);探針自身之任何拋錯(有狀態之 `Symbol.toStringTag` 存取器於第 n 次讀取才拋)視為不可讀(R19).
+  - S38 〔A1〕選項容器本身不可讀(`opt`／`option` 為已撤銷之 Proxy、`get` 陷阱對所有鍵拋錯等):訊息用容器名 `invalid opt: …`(建構,同步 throw)、`invalid option: …`(insert/save,原通道:error 事件恰一次、`data` 為 `null` 後 reject);容器可讀而只對該鍵之 `get` 陷阱拋錯或成員為存取器者為 `invalid opt.<鍵>`、`invalid option.<鍵>`(S35).`opt`／`option` 為 `ownKeys` 拋錯之 Proxy 或 `Symbol.toStringTag` 拋錯之物件者可讀(本套件不列舉、不讀標籤),照既有(R19).
+  - S39 〔A3 之範圍〕複製處(`cloneInput`,4 個寫入入口之單一擁有者;含 `checkData` 與 `save` 逐筆檢核所作之第 2 份檢核複本:第 1 份複製成功而第 2 份於較深之呼叫堆疊再複製時,過深巢狀〔約 4630 層之窄窗,受 JIT 影響〕或原型上有狀態之 `constructor` 存取器仍可能拋錯)之 catch 不分辨拋出原因:巢狀不可讀值、原型為 `null` 之 Date、過深之巢狀皆為 `invalid data: must be a readable value`;**只到複製處為止**:複製之後讀取複本所拋者(原型上之存取器、繼承之存取器等)屬既有之外來錯誤診斷出口,不擴大——本套件只讀自有可列舉屬性,原型上之 `id` 視為缺主鍵(`invalid id: primary key is missing`)(R19,記入已知限制).
+  - S40 〔A4〕入口階段(選項與資料之讀取、判定與複製)拒絕之 error 事件 `data` 為 `null`;其後之整批拒絕(`invalid id`、`invalid data: <原因> at …`)與逐筆失敗之 `data` **不變**(複本);createTable 讀取可讀而型別不符之樣本(如 `5`)之 error 事件 `data` 為呼叫端給的值(可讀,既有)(R19).
+  - S41 〔A2 之 createTable〕樣本之成員為拋錯之存取器、陣列 `obj[0]` 為拋錯之存取器、`Object.entries` 讀成員拋錯:`invalid sample: must be a readable value`(`mkReadErr`,error 事件 `data` 為 `null`);本函數讀取呼叫端樣本之非本套件錯誤一律如此轉換,不再經 `diag.err` 轉出.可讀而型別不符之樣本(Symbol、原型為 `null` 之物件、`toString` 拋錯之類別實例)以固定詞彙 `invalid createTable: sample is not an effective object` 拒絕(R22;不字串化樣本、不回顯,`textOfValue` 已刪),不誤判為不可讀(R19).
+  - S43 〔A2 之 order〕`order` 讀取拋錯(陷阱拋錯之 Proxy,含只對 symbol 鍵拋錯者〔chkReadable 之 `ownKeys` 探針只讀字串鍵描述子〕、`getPrototypeOf` 陷阱只於第 1 次讀取拋錯而判斷與探針已不再拋者〔第 789 項起此形態改為 `invalid order: order must be a plain object at [order]`:判斷函數改 wsemi `isPlainObj`,吞下該次拋錯;R19 已知限制 6〕):`cvOrder` 之 catch 對「非本模組之錯誤」一律轉 `invalid order: must be a readable value`(原 `readOwn` 之 `fail(… ${err.message})` 與末行之 `${msgOf(err)}` 內嵌拋出者之文字,已移除;`readOwn` 不再包 try),可讀而型別或內容不符者(`ours`)照既有(R19).
+  - S42 〔A5、A6〕`selectByPk` 之不可讀 pk(已撤銷之 Proxy、`Symbol.toStringTag` 拋錯、`get` 陷阱全拋錯)reject `invalid pk: must be a readable value`(error 事件恰一次,`data` 為 `null`),可讀而非有效者(`ownKeys` 拋錯之 Proxy、包裝物件、`null`、`{}`、Symbol、`undefined`)回 `null` 無事件;主鍵給了而無效(型別化後端依共同規則一第 6 點):number〔非 NaN〕、boolean、真 Date 為有效並原樣交驅動,其餘(含批次索引 1 者,`at [data[1].<主鍵名>]`)拒絕、不補值、不拆包裝物件,訊息 `unsupported primary key value`(第 557 項對齊輪已合,以 `unit-readable-align` 釘住)(R19).

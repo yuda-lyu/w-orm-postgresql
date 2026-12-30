@@ -585,6 +585,31 @@ test()
 // ]
 ```
 
+## Breaking changes (built-in values that carry fields, bytes that cannot be read, accessors in events)
+These apply to versions later than 1.0.114. There is no transition period and no option for the old behavior.
+
+1. **A built-in value is not a row, also when fields were added to it.**
+   - Before: the added fields of a `Blob`, `File`, `URL`, `AbortSignal` and so on were stored as one row. So were those of an object whose prototype comes from a built-in class, such as `Object.create(Map.prototype)`.
+   - Now: in an array such an element rejects `insert`, `insertBulk` and `save` with `invalid data[<k>]: must be an object`. On its own it counts as no data. `del` gives `ok: 0` for it.
+   - Not affected: classes of your own, also those that extend `EventTarget`.
+   - What to do: give the fields as a plain object, for example `insert({ ...v })`.
+2. **Bytes whose `ArrayBuffer` was resized below them reject the whole call.**
+   - Before: they were stored as empty bytes.
+   - Now: the call rejects with `invalid data: must be a readable value`.
+   - What to do: copy the bytes before you shrink the buffer.
+3. **A built-in value is not accepted as `opt`.**
+   - Before: the fields of a `Blob`, `File` or `DOMException` were read as options.
+   - Now: the constructor throws `invalid opt: must be an object`.
+   - What to do: give a plain object.
+4. **The rows of all events hide the accessors on the prototype.**
+   - Before: a listener could call such an accessor through the rows of the per-record events of `save` and `del`, and through rows with an `ArrayBuffer` or an array for a `JSON` column.
+   - Now: it reads as `undefined` there too, like in the other events.
+   - What to do: give the row the value as its own field.
+5. **`del` does not read the primary key of an element that is not an object.**
+   - Before: an accessor on such an element was called, and the whole call was rejected when it threw.
+   - Now: that element gives `ok: 0`, and the other rows are deleted. In the `error` event of a refused batch, such an element is the object you gave, not a copy.
+   - What to do: nothing, unless a listener changes the elements it receives.
+
 ## Breaking changes (elements that are not objects, event listeners, JSON columns, `createTable` key)
 These apply to versions later than 1.0.113. There is no transition period and no option for the old behavior.
 
@@ -858,9 +883,9 @@ Rejected, among others: `$not`, `$nor`, `$regex`, `$options`, `$exists`, `$like`
 - `save` replaces a given column as a whole; it does not merge into the content of a JSON or array column. `nModified` is `0` when the given columns would be stored exactly as they already are.
 - In `save`, an object or an array given to a `JSON` or `JSONB` column is turned into text once with `JSON.stringify` (a `toJSON` method is called once), and that text is both compared with the stored content and sent. For `JSONB` the order of the keys does not matter. A `JSON` column keeps the order, so the same content in another order is a change and is written. White space, and the way a number is written (`1.0` or `1`), are not a change in either.
 - Rows of one `save` with the same primary key are applied in the order given and the last one wins; a column that a later row does not give keeps what an earlier row wrote.
-- The rows of a batch are the elements of the array: `[{}]` is one row without a primary key and is refused, while `[]` and a lone `{}` are no data. When an element is not an object (`null`, a number, a string, an array, a function, a `Date`, a `Map` and so on), `insert`, `insertBulk` and `save` reject the whole call with `invalid data[<k>]: must be an object` before any connection is made; `del` gives `ok: 0` for that element. An array whose only element is `null`, `undefined`, `''`, `NaN` or `[]` is no data.
+- The rows of a batch are the elements of the array: `[{}]` is one row without a primary key and is refused, while `[]` and a lone `{}` are no data. When an element is not an object (`null`, a number, a string, an array, a function, or a built-in value such as a `Date`, a `Map`, a `URL` or a `Blob`, also with fields added to it), `insert`, `insertBulk` and `save` reject the whole call with `invalid data[<k>]: must be an object` before any connection is made; `del` gives `ok: 0` for that element. An array whose only element is `null`, `undefined`, `''`, `NaN` or `[]` is no data.
 - Whether `data` is an array depends only on `Array.isArray`. A class instance, and an object with a custom `Symbol.toStringTag`, is one row when it has own enumerable fields. Only these fields are stored: an accessor on the prototype is not called, and the value that was checked is the value that is stored.
-- A `Buffer`, a typed array, a `DataView`, an `ArrayBuffer` or a `SharedArrayBuffer` in a field is sent as exactly the bytes it shows, for a `BYTEA` column, and is read back as a `Buffer`. In a `TEXT`, `VARCHAR` or `CHAR` column the bytes are stored as the UTF-8 text they hold, and PostgreSQL refuses bytes that are not such text or contain a zero byte; a `UUID` column takes the 16 bytes of the id. In a number, date, time or boolean column they are an error. A `Blob` (also a `File`) is an error, because its content can only be read asynchronously. The message names the row and the column: `invalid data: bytes can not be stored at [data[1].price]`. Bytes inside an object or an array are not converted: they are stored as what `JSON.stringify` gives (`{"type":"Buffer","data":[...]}` for a `Buffer`, index keys for a typed array, `{}` for an `ArrayBuffer` or a `Blob`), so encode them yourself, for example as base64.
+- A `Buffer`, a typed array, a `DataView`, an `ArrayBuffer` or a `SharedArrayBuffer` in a field is sent as exactly the bytes it shows, for a `BYTEA` column, and is read back as a `Buffer`. In a `TEXT`, `VARCHAR` or `CHAR` column the bytes are stored as the UTF-8 text they hold, and PostgreSQL refuses bytes that are not such text or contain a zero byte; a `UUID` column takes the 16 bytes of the id. In a number, date, time or boolean column they are an error. A `Blob` (also a `File`) of the running environment is an error, because its content can only be read asynchronously; a `Blob` of another implementation, such as jsdom, is treated as a plain object. The message names the row and the column: `invalid data: bytes can not be stored at [data[1].price]`. Bytes inside an object or an array are not converted: they are stored as what `JSON.stringify` gives (`{"type":"Buffer","data":[...]}` for a `Buffer`, index keys for a typed array, `{}` for an `ArrayBuffer` or a `Blob`), so encode them yourself, for example as base64.
 - An array is stored as JSON in a `JSON` or `JSONB` column, is an error in a `BYTEA` column, and is sent as a PostgreSQL array to a column of any other type. To tell the columns apart, `insert` and `insertBulk` read the column types with one more statement, only when a field of a row holds an array or bytes; `save` reads them together with the stored row. That statement needs the `SELECT` privilege on the table. Do not change the type of a column while rows are written: the values are judged by the type that was read.
 - An object with its own `toPostgres` method is the way of `pg` to send a value of your own: what the method returns is sent as is, and none of the checks above looks at it.
 - Every function uses what was given at the moment of the call: data, conditions, `order`, primary keys and options. You may change or reuse the objects right after the call, also a `Buffer` or a typed array, without waiting for it to finish. (Up to version 1.0.110 the bundled file could store the changed bytes.)

@@ -15,6 +15,13 @@ let NOPK = (k) => `invalid id: primary key is missing at [data[${k}].id]`
 
 //tagged, 帶自訂標籤之物件: 標籤為自有或繼承
 let tagged = (o, tag) => Object.defineProperty({ ...o }, Symbol.toStringTag, { value: tag })
+//trapId, 令v之id為讀取即拋錯之自有可列舉存取器
+let trapId = (v) => Object.defineProperty(v, 'id', {
+    get() {
+        throw new Error('READ')
+    },
+    enumerable: true,
+})
 class Named {
     constructor(o) {
         Object.assign(this, o)
@@ -57,6 +64,15 @@ describe('unit-rowshape', function() {
             return Object.assign(arguments, { id: 'n' }) // eslint-disable-line prefer-rest-params
         })()],
         ['a Date made in another context', () => vm.runInNewContext('new Date(0)')],
+        ['a Blob with an own id', () => Object.assign(new Blob(['n']), { id: 'n' })],
+        ['a File with an own id', () => Object.assign(new File(['n'], 'n'), { id: 'n' })],
+        ['a URL with an own id', () => Object.assign(new URL('http://127.0.0.1/'), { id: 'n' })],
+        ['an instance of a subclass of Map with an own id', () => Object.assign(new (class M extends Map {})(), { id: 'n' })],
+        ['an Error whose id throws while being read', () => trapId(new Error('e'))],
+        ['a function whose id throws while being read', () => trapId(() => 'f')],
+        ['a Map whose id throws while being read', () => trapId(new Map())],
+        ['an array whose id throws while being read', () => trapId([1])],
+        ['a Blob whose id throws while being read', () => trapId(new Blob(['n']))],
     ]
 
     for (let [nm, make] of ODDS) {

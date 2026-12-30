@@ -1,6 +1,9 @@
 import assert from 'assert/strict'
 import vm from 'vm'
-import copyRows, { chkRows, hideAccessors, localOf } from '../src/copyRows.mjs'
+import cloneRows from '../src/cloneRows.mjs'
+import copyRows, { chkRows, copyForEvent, isForeignNative } from '../src/copyRows.mjs'
+import { bytesToBuffer, jsonArrays, jsonTexts } from '../src/cvWrite.mjs'
+import accRows, { EXTRAS, textOf } from './tools/accRows.mjs'
 import fakeTable, { getRej } from './tools/fakeTable.mjs'
 
 
@@ -42,6 +45,18 @@ let detached = (C = Uint8Array) => {
     structuredClone(b, { transfer: [b] })
     return v
 }
+
+
+//SHRUNK, 緩衝區縮小至容不下該檢視者, 與以自有之buffer屬性遮住已分離之緩衝區者
+let SHRUNK = [
+    ...[Uint8Array, DataView].map((C) => () => {
+        let b = new ArrayBuffer(8, { maxByteLength: 8 })
+        let v = new C(b, 4, 4)
+        b.resize(2)
+        return v
+    }),
+    () => Object.defineProperty(detached(), 'buffer', { value: new ArrayBuffer(3) }),
+]
 
 
 describe('unit-copyrows', function() {
@@ -231,7 +246,47 @@ describe('unit-copyrows', function() {
             assert.deepEqual([Object.keys(v), v.flip, cnt.n], [['id', 'v'], undefined, 0])
         })
 
-        it('hideAccessors: hides by own non-enumerable data properties only; the own fields and the prototype stay; what is not copied is left alone', function() {
+        //EVENTS, 六種寫入於成功、於檢核不合格、於資料庫拒絕時之事件; 逐筆事件(save、del)與整批事件皆須讀不到原型上之存取器
+        let colTypes = { b: 'bytea', o: 'jsonb', l: 'jsonb', s: 'text', n: 'int4' }
+        let known = { id: 'a', b: null, o: null, l: null, s: 'old', n: null }
+        let badText = { s: H }
+        let FNS = {
+            'insert': [{}, (w, v) => w.insert(v), ['insert']],
+            'insert, returnList': [{}, (w, v) => w.insert(v, { returnList: true }), ['insert']],
+            'insertBulk': [{}, (w, v) => w.insertBulk(v), ['insertBulk']],
+            'save, new row': [{}, (w, v) => w.save(v), ['insert', 'save']],
+            'save, known row': [{ row: known }, (w, v) => w.save(v, { autoInsert: false }), ['save']],
+            'del': [{}, (w, v) => w.del(v), ['del']],
+        }
+        for (let [nm, [cfg, run, modes]] of Object.entries(FNS)) {
+            let op = modes[modes.length - 1]
+            let batch = op.startsWith('insert') //整批失敗者, 沒有change事件
+
+            //CASES, [該次之設定, 該列另帶之欄, 事件]; 檢核不合格者(整批或逐筆)其位元組值於insert、insertBulk、del不換算
+            let CASES = {
+                'success': [{}, {}, modes.map((m) => ['change', m])],
+                'refused by the check': [{}, op === 'del' ? { id: undefined } : badText, batch ? [['error', op]] : [['error', op], ['change', op]]],
+                'refused by the database': [{ refuse: /^(insert|update|delete)/ }, { s: 'x' }, batch ? [['error', op]] : [['error', op], ['change', op]]],
+                ...(op === 'del' ? {} : { 'a value that does not fit its column': [{}, { n: Buffer.from('ab') }, batch ? [['error', op]] : [['error', op], ['change', op]]] }),
+            }
+            for (let [how, [more, extra, wants]] of Object.entries(CASES)) {
+                it(`${nm}, ${how}: the rows of every event read undefined for the accessors on the prototypes, which are called 0 times`, async function() {
+                    for (let [name, give] of Object.entries(EXTRAS)) {
+                        let { cnt, make, listen } = accRows()
+                        let { w } = fakeTable({ types: colTypes, listen: false, ...cfg, ...more })
+                        let evs = listen(w)
+                        let row = () => ({ id: 'a', ...give(), ...extra })
+                        await run(w, [make(row())]).catch(() => {})
+                        let text = textOf(row(), op !== 'del' && !(batch && how === 'refused by the check'))
+                        assert.deepEqual(evs.map((v) => [v[0], v[1], v[3]]), wants.map((v) => [...v, text]), name)
+                        assert.deepEqual(evs.flatMap((v) => v[2]).filter((v) => v[0] !== undefined || v[1] !== undefined), [], name)
+                        assert.equal(cnt.n, 0, name)
+                    }
+                })
+            }
+        }
+
+        it('copyRows: hides by own non-enumerable data properties only; the own fields and the prototype stay; what is not copied is left alone', function() {
             let row = { a: 1 }
             withGetter(row, 'flip', () => 5)
             let r = copyRows(row)
@@ -244,22 +299,16 @@ describe('unit-copyrows', function() {
 
             //存取器之上層有資料屬性者, 取其值
             let up = Object.create(Object.create({ toJSON: 7 }, { toJSON: { get: () => 5 } }))
-            assert.equal(hideAccessors([up])[0].toJSON, 7)
+            assert.equal(copyRows([up])[0].toJSON, 7)
 
             //原型鏈較遠處為Proxy者, 於其前之存取器亦不詢問Proxy
             let far = Object.create(Object.create(new Proxy({}, { getOwnPropertyDescriptor: () => assert.fail('asked') }), { toJSON: { get: () => 5 } }))
-            hideAccessors([far])
-            assert.ok(Object.getPrototypeOf(far) === Object.prototype)
-
-            //自有同名者不遮蔽
-            let own = Object.defineProperty(Object.create(Object.create({}, { k: { get: () => 5, enumerable: true } })), 'k', { value: 1 })
-            hideAccessors([own])
-            assert.equal(own.k, 1)
+            assert.ok(Object.getPrototypeOf(copyRows([far])[0]) === Object.prototype)
 
             //原型鏈近處之資料屬性已遮住遠處之存取器者, 不增加屬性
             let near = Object.create(Object.create(Object.create({}, { k: { get: () => 5, enumerable: true } }), { k: { value: 1 } }))
-            hideAccessors([near])
-            assert.deepEqual([near.k, Reflect.ownKeys(near)], [1, []])
+            let c1 = copyRows([near])[0]
+            assert.deepEqual([c1.k, Reflect.ownKeys(c1)], [1, []])
 
             let e = Object.setPrototypeOf(new Error('e'), Object.create(Error.prototype, { flip: { get: () => 5, enumerable: true } }))
             let u = new URL('http://127.0.0.1/')
@@ -269,6 +318,12 @@ describe('unit-copyrows', function() {
             assert.deepEqual([k.e === e, k.u === u, k.z === z], [true, true, false])
             assert.deepEqual([e, u, z].map((v) => Reflect.ownKeys(v)), keys)
 
+            //自訂標籤之列, 與逐筆事件所用之再複製: 未複製者同樣為呼叫端之原物件, 不得改動
+            let kt = copyRows([{ [Symbol.toStringTag]: 'T', e, u }])[0]
+            let ke = copyForEvent(k)[0]
+            assert.deepEqual([kt.e === e, kt.u === u, ke.e === e, ke.u === u, ke.z === k.z], [true, true, true, true, false])
+            assert.deepEqual([e, u].map((v) => Reflect.ownKeys(v)), keys.slice(0, 2))
+
             //循環與共用參照
             let c = { a: 1 }
             withGetter(c, 'flip', () => 5)
@@ -276,29 +331,71 @@ describe('unit-copyrows', function() {
             assert.equal(copyRows([c])[0].self.flip, undefined)
         })
 
-        it('control: hideAccessors: works the same while Object.prototype has a field named get', function() {
-            let v = Object.create(Object.create({}, { flip: { get: () => 5, enumerable: true } }))
+        it('copyRows, copyForEvent, bytesToBuffer: work the same while Object.prototype has a field named get', function() {
+            let row = Object.assign(Object.create(Object.create({}, { flip: { get: () => 5, enumerable: true } })), { id: 'a', b: new ArrayBuffer(1) })
+            let r = null
             Object.defineProperty(Object.prototype, 'get', { value: () => 6, configurable: true }) // eslint-disable-line no-extend-native
             try {
-                hideAccessors([v])
+                let v = bytesToBuffer(copyRows([row])[0])
+                r = [v, copyForEvent(v)[0]]
             }
             finally {
                 delete Object.prototype.get
             }
-            assert.deepEqual([v.flip, Object.keys(v)], [undefined, []])
+            assert.deepEqual(r.map((v) => [v.flip, Object.keys(v), Buffer.isBuffer(v.b)]), [[undefined, ['id', 'b'], true], [undefined, ['id', 'b'], true]])
         })
 
-        it('hideAccessors: an object that is shared is walked once', function() {
-            let n = 0
-            let v = new Proxy({ a: 1 }, {
-                ownKeys(t) {
-                    n++
-                    return Reflect.ownKeys(t)
-                },
+        //另建一列之函數: 有須換算之欄者, 遮蔽所用之不可列舉屬性(含Symbol鍵)須照樣帶到新物件
+        let oids = new Map([['j', 3802]])
+        let REBUILDS = {
+            'bytesToBuffer': [(v) => bytesToBuffer(v), () => new ArrayBuffer(2)],
+            'jsonArrays': [(v) => jsonArrays(v, oids), () => [1]],
+            'jsonTexts': [(v) => jsonTexts(v, oids), () => ({ p: 1 })],
+        }
+        for (let [nm, [fun, give]] of Object.entries(REBUILDS)) {
+            it(`${nm}: a row built anew still hides the accessors on its prototype, also one named by a symbol; without such a value the row itself is given back`, function() {
+                let n = 0
+                let get = () => n++
+                let row = Object.assign(Object.create(Object.create({ toString: 7 }, {
+                    flip: { get, enumerable: true },
+                    toString: { get, enumerable: false },
+                    [Symbol.toPrimitive]: { get, enumerable: false },
+                })), { id: 'a', j: give() })
+                let v = copyRows([row])[0]
+                let r = fun(v)
+                assert.ok(r !== v && Object.getPrototypeOf(r) === Object.getPrototypeOf(row))
+                assert.deepEqual([Object.keys(r), r.flip, r.toString, r[Symbol.toPrimitive], n], [['id', 'j'], undefined, 7, undefined, 0])
+                assert.deepEqual(Object.getOwnPropertyDescriptor(r, 'flip'), { value: undefined, writable: true, enumerable: false, configurable: true })
+                let same = copyRows([{ id: 'a', j: 'x' }])[0]
+                assert.ok(nm === 'jsonTexts' || fun(same) === same)
             })
-            hideAccessors([v, { v }, v])
-            assert.equal(n, 1)
-        })
+        }
+
+        //FARS, 內建類別之子類別, 其原型上有存取器, 更遠處為Proxy
+        let far = (C, args, cnt) => {
+            let v = new C(...args)
+            Object.setPrototypeOf(v, Object.create(new Proxy(C.prototype, {}), {
+                toJSON: {
+                    get() {
+                        cnt.n++
+                        return () => 'BAD'
+                    },
+                },
+            }))
+            return v
+        }
+        for (let op of WRITES) {
+            it(`${op}: an accessor in front of a Proxy on the prototype chain of an array, a Map or a Set: called 0 times, the content is sent, the class is kept for the events`, async function() {
+                for (let [C, args, text] of [[Array, ['x', 'y'], '["x","y"]'], [Map, [], '{}'], [Set, [], '{}']]) {
+                    let cnt = { n: 0 }
+                    let { w, rows, evs } = fakeTable({ types: { o: 'jsonb' } })
+                    await w[op]([{ id: 'a', o: far(C, args, cnt) }])
+                    assert.deepEqual([cnt.n, rows()], [0, [{ id: 'a', o: text }]], C.name)
+                    let v = evs[0][2][0].o
+                    assert.deepEqual([Object.getPrototypeOf(v) === C.prototype, v.toJSON, cnt.n], [true, undefined, 0], C.name)
+                }
+            })
+        }
 
     })
 
@@ -325,12 +422,66 @@ describe('unit-copyrows', function() {
             assert.deepEqual({ ...c }, { id: 'a', o })
         })
 
-        it('control: an arguments object among rows becomes an array, so it is still not a row', function() {
+        it('an element that is not a row is given back as it is, its members are not read; bytes are still copied', function() {
             let args = (function() {
                 return arguments // eslint-disable-line prefer-rest-params
             })(1, 'a')
-            let r = copyRows([{ id: 'a' }, args])
-            assert.deepEqual([r, chkRows(r)], [[{ id: 'a' }, [1, 'a']], 'invalid data[1]: must be an object'])
+            let trap = () => ({
+                get() {
+                    throw new Error('READ')
+                },
+                enumerable: true,
+            })
+            let vs = [args, new Date(NaN), Object.defineProperty(new Error('e'), 'id', trap()), Object.defineProperty(() => 1, 'id', trap()), Object.defineProperty(new Map(), 'id', trap()), Object.defineProperty([1], 'id', trap())]
+            for (let v of vs) {
+                let r = copyRows([{ id: 'a' }, v])
+                assert.ok(r[1] === v)
+                assert.deepEqual([r[0], chkRows(r)], [{ id: 'a' }, 'invalid data[1]: must be an object'])
+            }
+            let b = Buffer.from('ab')
+            let c = copyRows([{ id: 'a' }, b])[1]
+            b.fill(0)
+            assert.equal(c.toString(), 'ab')
+        })
+
+        it('copyForEvent: an array with one separate copy of the row, whatever setters its prototype has; what is not a row is given back as it is', function() {
+            let n = 0
+            let sym = Symbol('s')
+            class Acc {
+
+                get id() {
+                    n++
+                    return 'inherited'
+                }
+
+                set id(x) {
+                    n++
+                }
+
+            }
+            let row = Object.assign(new Acc(), { [sym]: 1 })
+            row = copyRows([Object.defineProperty(row, 'o', { value: { b: Buffer.from('ab') }, enumerable: true })])[0]
+            Object.defineProperty(row, 'id', { value: 'own', enumerable: true, writable: true, configurable: true })
+            row.self = row.o
+            let rs = copyForEvent(row)
+            let r = rs[0]
+            row.o.b.fill(0)
+            assert.deepEqual([rs.length, r.id, r[sym], Object.keys(r).sort(), n], [1, 'own', 1, ['id', 'o', 'self'], 0])
+            assert.ok(r !== row && r.self === r.o && r.o.b.toString() === 'ab' && Object.getPrototypeOf(r) === Acc.prototype)
+
+            //訂閱函數可改寫、刪除所收到之列之欄位, 與一般物件相同
+            assert.deepEqual(Object.getOwnPropertyDescriptor(r, 'id'), { value: 'own', writable: true, enumerable: true, configurable: true })
+            for (let v of [null, 5, 'x', new Date(0), [1]]) {
+                rs = copyForEvent(v)
+                assert.ok(rs.length === 1 && rs[0] === v)
+            }
+        })
+
+        it('cloneRows: the elements of an array are copied one by one, so that an object given twice gives two copies; inside one element it stays one', function() {
+            let o = { a: 1 }
+            let rs = cloneRows([o, o, { x: o, y: o }])
+            assert.deepEqual(rs, [o, o, { x: o, y: o }])
+            assert.ok(rs[0] !== o && rs[0] !== rs[1] && rs[2].x === rs[2].y)
         })
 
         it('chkRows: null when all are rows, else the message of the smallest index', function() {
@@ -400,8 +551,8 @@ describe('unit-copyrows', function() {
                 assert.deepEqual([r.length, hex(r[0].b), hex(r[0].s), r[0].d, r[0].o, r[1]], [2, 'hex:010203', 'hex:0000', ref.rows()[0].d, '{"p":1}', { id: 'b' }])
             })
 
-            it(`${op}: bytes whose buffer is detached, at any depth: the whole batch rejects, one error event whose data is null, nothing is sent`, async function() {
-                for (let make of [detached, () => detached().buffer, () => detached(Buffer), () => detached(DataView)]) {
+            it(`${op}: bytes that can not be read, at any depth: the whole batch rejects, one error event whose data is null, nothing is sent`, async function() {
+                for (let make of [detached, () => detached().buffer, () => detached(Buffer), () => detached(DataView), ...SHRUNK]) {
                     for (let wrap of [(v) => v, (v) => ({ p: [v] }), (v) => new Map([['k', v]])]) {
                         let { w, Fake, evs } = fakeTable()
                         assert.equal(await getRej(w[op]([{ id: 'a' }, { id: 'k0', v: wrap(make()) }])), MSG_DATA)
@@ -412,10 +563,12 @@ describe('unit-copyrows', function() {
 
         }
 
-        it('del: bytes whose buffer is detached: rejects, nothing is deleted', async function() {
-            let { w, Fake, evs } = fakeTable()
-            assert.equal(await getRej(w.del({ id: 'a', v: detached() })), MSG_DATA)
-            assert.deepEqual([evs, Fake.calls], [[['error', 'del', null, MSG_DATA]], []])
+        it('del: bytes that can not be read: rejects, nothing is deleted', async function() {
+            for (let make of [detached, ...SHRUNK]) {
+                let { w, Fake, evs } = fakeTable()
+                assert.equal(await getRej(w.del({ id: 'a', v: make() })), MSG_DATA)
+                assert.deepEqual([evs, Fake.calls], [[['error', 'del', null, MSG_DATA]], []])
+            }
         })
 
     })
@@ -467,13 +620,31 @@ describe('unit-copyrows', function() {
             }
         })
 
-        it('localOf: the built-in class of this context for a value of the same class made elsewhere, else null', function() {
+        it('isForeignNative: true only for a value whose prototype is exactly the one of the same built-in class of another context', function() {
             for (let [c, C] of [['new Date(0)', Date], ['new Map()', Map], ['new Set()', Set], ['new ArrayBuffer(1)', ArrayBuffer], ['new SharedArrayBuffer(1)', SharedArrayBuffer], ['new Uint8Array(1)', Uint8Array], ['new BigInt64Array(1)', BigInt64Array], ['new DataView(new ArrayBuffer(1))', DataView]]) {
-                assert.ok(localOf(other(c)) === C, c)
+                assert.equal(isForeignNative(other(c), C), true, c)
             }
-            let fake = other('function Date2() {}; let p = Object.create(Date.prototype, { constructor: { value: Date } }); Object.setPrototypeOf(new Date(0), p)')
-            for (let v of [new Date(0), new Map(), new ArrayBuffer(1), new Uint8Array(1), Buffer.from('a'), new DataView(new ArrayBuffer(1)), {}, null, 5, other('({})'), other('class D extends Date {}; new D(0)'), other('class E extends Uint8Array {}; new E(1)'), fake]) {
-                assert.equal(localOf(v), null)
+            let fake = other('let p = Object.create(Date.prototype, { constructor: { value: Date } }); Object.setPrototypeOf(new Date(0), p)')
+            for (let [v, C] of [
+                [new Date(0), Date],
+                [new (class D extends Date {})(0), Date],
+                [other('class D extends Date {}; new D(0)'), Date],
+                [other('Object.setPrototypeOf(new Date(0), null)'), Date],
+                [other('new Map()'), Date],
+                [Object.setPrototypeOf(new Date(0), new Proxy(Date.prototype, { getOwnPropertyDescriptor: () => assert.fail('asked') })), Date],
+                [fake, Date],
+                [new Uint8Array(1), Uint8Array],
+                [Buffer.from('a'), Uint8Array],
+                [other('class E extends Uint8Array {}; new E(1)'), Uint8Array],
+            ]) {
+                assert.equal(isForeignNative(v, C), false)
+            }
+        })
+
+        it('copyRows, copyForEvent: a subclass made in another context keeps its class; a plain value of a built-in class gets the class of this context', function() {
+            let r = copyRows([{ a: other('new Map([[1, 2]])'), b: other('class M extends Map {}; new M([[1, 2]])') }])[0]
+            for (let v of [r, copyForEvent(r)[0]]) {
+                assert.deepEqual([v.a instanceof Map, v.b instanceof Map, v.b.size], [true, false, 1])
             }
         })
 

@@ -32,8 +32,7 @@ import { cvFind, cvOrder, cvKey, isDateValue, dateTimeOf } from './cvFind.mjs'
 import { genInsert, genConflict, genUpsert, genUpdate, isSameStored, bytesToBuffer, blobColOf, columnTypes, needTypes, unfitOf, jsonArrays, jsonTexts, cvColumns, quoteKey, quoteTable, isColumnName, cvTable } from './cvWrite.mjs'
 import lowerFindEq from 'wsemi/src/lowerFindEq.mjs'
 import { buildSelect, buildDelete, isSysCol, isLongName, tableNames, LONG_NAME } from './buildSql.mjs'
-import cloneRow from './cloneRow.mjs'
-import copyRows, { chkRows, localOf } from './copyRows.mjs'
+import copyRows, { chkRows, copyForEvent, isForeignNative } from './copyRows.mjs'
 import hasRows, { isRow } from './hasRows.mjs'
 import { chkOpt, getLoc } from './chkStoreOpt.mjs'
 import genPgConn, { chkUrl } from './genPgConn.mjs'
@@ -213,7 +212,7 @@ function WOrmPostgresql(opt = {}) {
         }
         //真Date(有效時間值, 含來自他領域如vm、jest者)且不帶自有屬性、不為子類別(裝飾過之Date於各站點會被不同函數以不同方式解讀)
         //先查原型與自有鍵再取時間值: 帶自有valueOf/Symbol.toPrimitive之Date不得令呼叫端函數被執行(wsemi isDate會ToNumber)
-        if (isDateValue(pkv) && (Object.getPrototypeOf(pkv) === Date.prototype || localOf(pkv) !== null) && Reflect.ownKeys(pkv).length === 0 && !Number.isNaN(dateTimeOf(pkv))) {
+        if (isDateValue(pkv) && (Object.getPrototypeOf(pkv) === Date.prototype || isForeignNative(pkv, Date)) && Reflect.ownKeys(pkv).length === 0 && !Number.isNaN(dateTimeOf(pkv))) {
             return null
         }
         return 'unsupported primary key value'
@@ -1078,7 +1077,7 @@ function WOrmPostgresql(opt = {}) {
      * 5. 字串值一律為字面值(綁定參數)，首尾皆$之字串亦然，於所有比較運算子(等值、$eq、$ne、$gt $gte $lt $lte、$in、$nin)皆不具欄引用義，與表名無關。
      * order僅接受{欄名: 'asc'|'desc'}(可接nulls first|last)，欄名與find同文法(僅識別字，不接受JSON取值鍵->、->>與::轉型鍵)。
      * 數據已取得而關閉連線失敗者仍resolve該數據，關閉之失敗走診斷輸出(標籤client end failed)；查詢失敗者以查詢之錯誤reject。
-     * 詳見README〈條件(find)白名單〉與sgud/rule/rulebook.md〈條件(find)之支援範圍〉。
+     * 詳見README〈條件(find)白名單〉與sgud/rule/rulebook_find.md〈條件(find)之支援範圍〉。
      *
      * @memberOf WOrmPostgresql
      * @param {Object} [find={}] 輸入查詢條件物件(系列白名單，規則同delAll之第1-3點)，未給、undefined或{}回傳全部數據，非條件物件或白名單外運算子整批reject
@@ -1803,7 +1802,7 @@ function WOrmPostgresql(opt = {}) {
                     }
 
                     //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
-                    emitError('save', [cloneRow(v)], rest.err)
+                    emitError('save', copyForEvent(v), rest.err)
 
                     return rest
                 }
@@ -1848,7 +1847,7 @@ function WOrmPostgresql(opt = {}) {
                         }
 
                         //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
-                        emitError('save', [cloneRow(v)], rest.err)
+                        emitError('save', copyForEvent(v), rest.err)
 
                         return rest
                     }
@@ -1943,7 +1942,7 @@ function WOrmPostgresql(opt = {}) {
                         }
 
                         //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
-                        emitError('save', [cloneRow(v)], rest.err)
+                        emitError('save', copyForEvent(v), rest.err)
 
                         return rest
                     }
@@ -2083,12 +2082,12 @@ function WOrmPostgresql(opt = {}) {
 
                 //emit, 該筆經插入而產生者另發mode為insert之change事件, 供呼叫端區辨新增與更新
                 if (rest.nInserted === 1) {
-                    emitChange('insert', [cloneRow(v)], rest)
+                    emitChange('insert', copyForEvent(v), rest)
                 }
 
                 //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次
                 if (rest.ok === 0) {
-                    emitError('save', [cloneRow(v)], rest.err)
+                    emitError('save', copyForEvent(v), rest.err)
                 }
 
                 return rest
@@ -2170,9 +2169,9 @@ function WOrmPostgresql(opt = {}) {
 
         //check pk, 於連線之前對複本檢核(R17): 逐筆處置, 主鍵無效(缺主鍵、含孤立代理字元或NUL之字串等)者該筆回ok:0與err(固定詞彙, 不回顯值)且不送查詢,
         //同批其他筆照常; pks為檢核當下所讀之主鍵值快照(只讀自有可列舉屬性, 繼承值視為缺主鍵, R10; Date已重建為新Date), 其後逐筆使用同一份,
-        //故事件回呼改動事件所帶之數據(含其中之Date主鍵)不影響其後各筆刪除之列; 不是一列之元素視為缺主鍵(R31)
+        //故事件回呼改動事件所帶之數據(含其中之Date主鍵)不影響其後各筆刪除之列; 不是一列之元素視為缺主鍵, 且不讀其成員(R31)
         let reasons = map(data, (v) => idReasonOf(isRow(v) ? ownPk(v) : undefined))
-        let pks = map(data, (v) => pkSnapshot(v))
+        let pks = map(data, (v) => (isRow(v) ? pkSnapshot(v) : undefined))
 
         //client, 全批皆已於連線之前判定為逐筆失敗者(無任何待處理之筆)無須連線: 逐筆結果與事件不因資料庫是否可連線而異;
         //混合批次(有待處理之筆)時連線失敗仍整批reject, 不回部分結果
@@ -2231,7 +2230,7 @@ function WOrmPostgresql(opt = {}) {
                     }
 
                     //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次; 給複本, 訂閱函數改寫之不影響其後之change事件
-                    emitError('del', [cloneRow(v)], rest.err)
+                    emitError('del', copyForEvent(v), rest.err)
 
                     return rest
                 }
@@ -2273,7 +2272,7 @@ function WOrmPostgresql(opt = {}) {
 
                 //emit, 逐筆失敗於該筆結果定案後發出, 每筆一次; 給複本, 訂閱函數改寫之不影響其後之change事件
                 if (rest.ok === 0) {
-                    emitError('del', [cloneRow(v)], rest.err)
+                    emitError('del', copyForEvent(v), rest.err)
                 }
 
                 return rest

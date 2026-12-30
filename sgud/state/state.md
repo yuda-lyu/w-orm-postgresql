@@ -2,7 +2,7 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證),**只記現況、不寫過程**(過程寫入 `sgud/exp/experience.md`);藍圖(程式碼須長成什麼樣)在 `sgud/rule/rulebook.md`.接續工作先讀本檔.
 
-- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.129`(目前安裝 1.9.129;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
+- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.132`(目前安裝 1.9.132;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
 - 全部測試:`npm test`;各 `api-` 檔自建 docker 容器(`test/tools/pgContainer.mjs` 之 `PORTS` 登錄,埠序號 0–9 已全用〔8 為 `worm-test-pg-clienterr`、9 為 `worm-test-pg-returnlist`,埠 8451–8460〕,再增須擴 `PORT_COUNT`),不動使用者既有容器 `postgresql-worm`、`mssql-worm`.
 
 ## 功能現況
@@ -20,6 +20,7 @@
 | **快取不放回舊值**(op1534:`cacheGen` 世代計數;`save`、`del` 逐筆事件之前即清快取);每個實例最多 100 組,超過者移除最早放入者 | R4 | `unit-cache-race`(G1–G4)、`unit-workload` | 完成(上限為 2026-12-29) |
 | `change`、`error` 經 wsemi `evEmit` 派發:每個訂閱函數皆被呼叫,拋錯與 `async` 拒絕各輸出一次診斷 | R30 | `unit-eventsend` | 完成(2026-12-29) |
 | 批次之元素須為物件,否則整批拒絕;原型上之存取器不執行;他領域之內建值同本領域(含 `Date` 主鍵);呼叫當下之快照 | R31、R32、R35、R5 | `unit-rowshape`、`unit-copyrows`、`api-write-safety` | 完成(2026-12-29) |
+| 列之判定、位元組值之複製、存取器之遮蔽、選項之檢核用系列共用檔 `src/hasRows.mjs`、`src/copyBytes.mjs`、`src/hideAccessors.mjs`、`src/chkStoreOpt.mjs`(統一規格 T15,各套件逐位元組相同,不得單獨改);六種寫入之每個事件所帶之列皆已遮蔽 | R31、R32、R28(S72、S73、S79)、R29 | `unit-hasrows`、`unit-copybytes`、`unit-hideaccessors`、`unit-chkstoreopt`、`unit-copyrows`、`api-write-safety` | 完成(2026-12-31;晚於 1.0.114) |
 | `save` 之 JSON 欄:序列化恰一次,比較與送出為同一份文字;`json` 比文字,`jsonb` 不看鍵順序 | R33 | `unit-jsoncol`、`api-write-safety` | 完成(2026-12-29) |
 | 工作量與欄數、列數成正比:欄型別對照表只建一次,分批以列數與欄名聯集之乘積累計 | R34 | `unit-workload` | 完成(2026-12-29) |
 | **`createTable` 型別推定**(pg1205:int32 外 int64 內〔開區間,不含 ±2^63;`String(-(2**63))` 為 `-9223372036854776000` 逾 int64 下界〕`BIGINT`;逾 int64〔含 ±2^63〕、±Infinity、NaN、非整數 `DOUBLE PRECISION`;真 Date `TIMESTAMPTZ`〔無效 Date 於 createTable 即 `invalid createTable: invalid date value at [i]`〕;ISO 字串須為實際存在之時刻才 `TIMESTAMPTZ`,其餘字串 `TEXT`;BIGINT 讀回為字串;主鍵名須為樣本之鍵,否則連線前拒絕) | R21、R9 | `unit-createtable-types`(Y1–Y7)、`api-returnlist-pk`(T1 型別對照真資料庫) | **完成(2026-12-15),待主控複審與發布**;README〈`createTable` column types〉已載 |
@@ -61,6 +62,14 @@
 - **`save` 之更新不偵測他人之改動**(同一列同一欄後寫者勝,無版本欄比對)、**`del`、`save` 逐筆之 `err` 只有文字而無 `code`**:為現行契約,README〈Timeouts, retries and concurrent calls〉已載;是否擴充屬另案.
 
 ## 最近一次驗證
+
+系列共用檔之搬用、事件所帶之列之遮蔽(pr1924,2026-12-31;R28、R29、R31、R32;晚於 1.0.114;wsemi 1.9.132):
+
+- 全套(`npm test`,含需 docker 之 `api-` 檔):6328 passing/0 failing/610 pending.
+- 修前紅(改前 `src` 搭現行 8 個測試檔)154 案;17 處改動逐處改回皆有案轉紅,另 2 項為走不到之防禦碼與證明其走不到之哨兵.
+- 改前改後對拍(真 PostgreSQL,4,760 次隨機操作):回傳值、事件、資料庫內容 0 處不同;`g-basic.mjs` 之輸出相同.
+- 變異檢查(改動行全數 171 項)殺 158;其餘 13 項為補案 7(重跑皆被殺)、等價 6.四個共用檔與系列他套件逐位元組相同,未另跑.
+- 十萬列之入口處理較改前快(一般值約 23%,含日期與位元組者約 6%).
 
 事件發送、資料複製、輸入形狀與 JSON 欄(kc1775,2026-12-29;R4、R5、R9、R30～R35;wsemi 1.9.129):
 

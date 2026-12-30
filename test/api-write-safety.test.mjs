@@ -6,10 +6,11 @@ import WOrm from '../src/WOrmPostgresql.mjs'
 import { cvFind, cvOrder, cvKey } from '../src/cvFind.mjs'
 import { startPg, stopPg, connectPg, newPgClient } from './tools/pgContainer.mjs'
 import { DDL, mkOps, mkRand, toText } from './tools/randOps.mjs'
+import accRows, { EXTRAS, textOf } from './tools/accRows.mjs'
 
 
 //寫入路徑與主鍵類函數之輸入安全測試. 真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫.
-//規格句見 sgud/rule/rulebook.md 開頭:
+//規格句見 sgud/rule/rulebook_spec.md 開頭:
 //  W1 insert, insertBulk, save 之物件值(含帶 type 鍵者)以 JSON 原樣寫入, 不被當成子查詢, 不得跨表讀取
 //  W2 save(..,{autoInsert:false}) 之 UPDATE 以綁定參數寫入字面值($..$ 字串, 資料鍵 $inc/$dec/$custom 不得生效),
 //     非識別字之欄名鍵整批 reject
@@ -17,7 +18,7 @@ import { DDL, mkOps, mkRand, toText } from './tools/randOps.mjs'
 //  S5 整批 reject 時資料不變, 於 reject 前發一次 error 事件, reject 之值為 Error
 //  S6 以主鍵值構成之條件不得因主鍵值為 $..$ 字串而命中全部(新版: $..$ 主鍵值為一般字面值, 恆為綁定參數)
 //  R28 列之第一層欄位為ArrayBuffer、SharedArrayBuffer者以其位元組存入, 為Blob者明確失敗; JSON、JSONB欄收到之陣列以JSON存入; 數值、日期、布林欄之位元組值與BYTEA欄之陣列明確失敗
-//  R33 save之JSON欄: 比較與送出為同一份文字, json之鍵順序不同即寫入, jsonb不看; R5 他領域之Date主鍵; R30、R32、R35 呼叫後之改動與訂閱函數之失敗不影響寫入
+//  R33 save之JSON欄: 比較與送出為同一份文字, json之鍵順序不同即寫入, jsonb不看; R5 他領域之Date主鍵; R30、R32、R35 呼叫後之改動與訂閱函數之失敗不影響寫入; R32 各事件所帶之列讀不到原型上之存取器
 //  R24 伺服器端之語句上限(opt.queryTimeoutMs): 逾時之語句由PostgreSQL取消(57014)且不於其後生效; 角色層與連線字串自帶者之優先序
 //行為變更(mongo-sql → knex): 欄名 Infinity 合法; 系統欄名 ctid tableoid xmin xmax cmin cmax 拒收; 預引號表名可用於所有函數; $nin 不再受表名限制
 
@@ -2433,6 +2434,63 @@ describe('write: JSON columns compared by the text that is sent, and a Date key 
         assert.deepStrictEqual(await wo.del({ id: other() }), [{ n: 1, nDeleted: 1, ok: 1 }])
         assert.strictEqual((await wo.insertBulk({ id: other() })).nInserted, 1)
     })
+
+})
+
+
+describe('write: the rows of the events hide the accessors on the prototypes, for all six kinds of writing, done or refused (R32)', function() {
+
+    //FNS, [既有之列, 呼叫, 依序之事件之操作別]
+    let known = { id: 'a', s: 'old' }
+    let FNS = {
+        'insert': [null, (w, v) => w.insert(v), ['insert']],
+        'insert, returnList': [null, (w, v) => w.insert(v, { returnList: true }), ['insert']],
+        'insertBulk': [null, (w, v) => w.insertBulk(v), ['insertBulk']],
+        'save, new row': [null, (w, v) => w.save(v), ['insert', 'save']],
+        'save, known row': [known, (w, v) => w.save(v, { autoInsert: false }), ['save']],
+        'del': [known, (w, v) => w.del(v), ['del']],
+    }
+    for (let [nm, [first, run, modes]] of Object.entries(FNS)) {
+        let op = modes[modes.length - 1]
+        let batch = op.startsWith('insert') //整批失敗者, 沒有change事件
+        let bad = batch ? [['error', op]] : [['error', op], ['change', op]]
+
+        //CASES, [該列另帶之欄, 事件]; 資料庫之約束: 寫入為CHECK, 刪除為他表之外鍵
+        let CASES = {
+            'done': [{}, modes.map((m) => ['change', m])],
+            'refused by the check of the package': [op === 'del' ? { id: undefined } : { s: 'a\uD800' }, bad],
+            'refused by a constraint of the database': [op === 'del' ? {} : { n: 100 }, bad],
+            ...(op === 'del' ? {} : { 'a value that does not fit its column': [{ n: Buffer.from('ab') }, bad] }),
+        }
+        for (let [how, [extra, wants]] of Object.entries(CASES)) {
+            it(`${nm}, ${how}: what the listeners read is undefined, and the accessors are called 0 times`, async function() {
+                for (let [name, give] of Object.entries(EXTRAS)) {
+                    let t = await mkTable('b BYTEA, o JSONB, l JSONB, s TEXT, n INTEGER CHECK (n < 100)')
+                    if (first !== null) {
+                        await admin.query(`INSERT INTO ${t.cl}(id, s) VALUES ($1, $2)`, [first.id, first.s])
+                    }
+                    if (op === 'del' && how === 'refused by a constraint of the database') {
+                        await admin.query(`CREATE TABLE ${t.cl}_ref (ref TEXT REFERENCES ${t.cl}(id))`)
+                        await admin.query(`INSERT INTO ${t.cl}_ref VALUES ('a')`)
+                    }
+                    let { cnt, make, listen } = accRows()
+                    let evs = listen(t.wo)
+                    let row = () => ({ id: 'a', ...give(), ...extra })
+                    await run(t.wo, [make(row())]).catch(() => {})
+                    let text = textOf(row(), op !== 'del' && !(batch && how === 'refused by the check of the package'))
+                    assert.deepStrictEqual(evs.map((v) => [v[0], v[1], v[3]]), wants.map((v) => [...v, text]), name)
+                    assert.deepStrictEqual(evs.flatMap((v) => v[2]).filter((v) => v[0] !== undefined || v[1] !== undefined), [], name)
+                    assert.strictEqual(cnt.n, 0, name)
+
+                    //存入之內容: 成功者為所給之值, 被拒絕者不變
+                    let old = first === null ? undefined : { id: 'a', b: null, o: null, l: null, s: 'old', n: null }
+                    let want = how !== 'done' ? old : op === 'del' ? undefined : { id: 'a', b: null, o: null, l: null, s: null, n: null, ...old, ...row() }
+                    let hexOf = (v) => v && { ...v, b: v.b && Buffer.from(v.b).toString('hex') }
+                    assert.deepStrictEqual(hexOf(await t.get('a')), hexOf(want), name)
+                }
+            })
+        }
+    }
 
 })
 

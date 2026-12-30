@@ -54,14 +54,17 @@ let rowsOf = (q) => {
 /**
  * 建立假資料表與其操作實例
  *
- * @param {Object} [cfg={}] { row: 預讀所得之列(null為查無), types: 欄名→型別名稱(OID之鍵), opt: 追加之建構選項, listen: 是否訂閱事件(預設true) }
+ * @param {Object} [cfg={}] { row: 預讀所得之列(null為查無), types: 欄名→型別名稱(OID之鍵), opt: 追加之建構選項, listen: 是否訂閱事件(預設true), refuse: 資料庫拒絕之語句(正則, 預設null) }
  * @returns {Object} { w, Fake, evs, sent, rows, deleted }: evs為依序之[事件, 操作別, 資料, 結果或訊息], sent()為送出之資料語句(交易控制除外), rows()為寫入之各列, deleted()為DELETE之綁定值
  */
-let fakeTable = ({ row = null, types = {}, opt = {}, listen = true } = {}) => {
+let fakeTable = ({ row = null, types = {}, opt = {}, listen = true, refuse = null } = {}) => {
     let fields = Object.entries({ id: 'text', ...types }).map(([name, t]) => ({ name, dataTypeID: OID[t] }))
     let Fake = fakeOf({
         query: (t, q) => {
             bind(q)
+            if (refuse !== null && refuse.test(t)) {
+                return { throws: new Error('refused') }
+            }
             if (t.startsWith('select')) {
                 let has = row !== null && !t.endsWith('limit 0')
                 return { rows: has ? [row] : [], fields, rowCount: has ? 1 : 0 }

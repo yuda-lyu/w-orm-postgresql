@@ -8,7 +8,7 @@ import { cvTable, genInsert, genConflict } from '../src/cvWrite.mjs'
 import { fakeOf, buildRaw } from './tools/fakePg.mjs'
 
 
-//字串良構(第 66 項批 1e)之不需 docker 部分. 規格句見 sgud/rule/rulebook.md R17:
+//字串良構(第 66 項批 1e)之不需 docker 部分. 規格句見 sgud/rule/rulebook_str.md R17:
 //  S23 建構時 opt.url/db/cl 含孤立代理字元(或 NUL)-> throw Error('invalid opt.<名>: <原因>'), 不連線; 案例表 opt 組(48 案)逐案執行
 //      非字串者(含字串包裝物件, W-20: 判斷函數只收原始值)不轉為字串、不作良構檢核, 給了而無效者一律以 must be a non-empty string 拒絕(R29); undefined、null 為未給而取預設
 //  S21、S22 公開 API 於死埠(不存在之連線位址)下的檢核: 先於連線(連線數 0)、批次索引、事件、逐筆處置、事件 payload 為獨立快照(不需 docker)

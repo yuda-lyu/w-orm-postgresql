@@ -1,0 +1,125 @@
+# 規則帳本:破壞性變更紀錄
+
+本檔為 `rulebook.md` 之分冊(2026-12-30 起,只搬移),總說明與索引見該檔.內文之「本檔」「上節」「下表」等為拆分前之說法,所引之條號與節依索引找到所在之檔.
+
+## 破壞性變更紀錄(版本 patch,Q9;2026-10-16)
+
+- 凡原本**靜默放行**而今 reject(安全性修正,屬系列最低要求②③):
+  - B1 find 任何位置之 `undefined`(欄位值、運算子值、`$in/$nin` 元素、清單元素).
+  - B2 `{}`、`[]`、RegExp、Map、Set、包裝物件、類別實例作為欄位值或運算子值.
+  - B3 `$nor`(原為 AND/語意反向;`$nor:[]` 原為全表).
+  - B4 `$regex(RegExp 值)`、`$jsonSchema:{}`、`$null:{}`/`undefined` 等被丟棄者.
+  - B7 `$nin:[]`、`$not` 內空 `$in`(原為全表)、`$nin` 同含 null 與其他值(原命中應排除之列).
+  - B8 `$and:[]`、`$or:[]`、`$and:{}`、`$or:{}`、`$or:[{}]`、`$and:[{}]`、`$or:[{},x]`、清單含 undefined/null/純量(原為全表或縮小).
+  - B9 欄位物件內巢狀非運算子鍵(原展平,外層欄名被丟).
+  - B10 首尾皆 `$` 之字串值(原被當欄引用);主鍵值亦然(`del({time:'$time$'})` 原刪全表).
+  - B16 NaN、±Infinity、無效 Date、孤立代理字元、NUL 作為值.
+  - B18 Proxy 之存取器/getter、Symbol 鍵、不可列舉、繼承屬性、非一般物件之 find.
+  - B20 主鍵字串含 NUL 或孤立代理字元、主鍵為無效 Date(原:NUL 由伺服器回 `invalid byte sequence` 而 selectByPk reject;孤立代理經 UTF-8 變 U+FFFD 而 `del` 誤刪 U+FFFD 列):今為無效主鍵(selectByPk 回 null、del/save 逐筆 `ok:0`、insert 整批 reject).
+  - B21 `$and` 內超過 100000 個元素(多為 `{}`)原可繞過節點預算,今 reject;不可列舉之陣列元素原被接受,今 reject.
+  - B19(使用者裁示 B)頂層 find 為 `null`、`false`、`true`、`0`、`''`、任何數值、陣列(含 `[]`、`[{…}]`)等:原視為未給條件(**`delAll(null)`、`delAll([])`、`delAll(0)` 原刪全表**,陣列原為 AND)而今整批 reject;僅 `undefined` 與 `{}` 為全部.
+- 凡原本**偶然 reject**(PG 欄不存在、TypeError 等)而今明確 reject:訊息與型別改變(delAll 由字串訊息改為 `Error`):B4 其餘未知運算子與 `$regex/$options/$eq/$where/…` 字串值、B5 `$exists/$notExists`.
+- 凡原本**可用**而因安全收窄支援範圍(Q1):
+  - B5/B6 `$custom*`(原始 SQL)、`$exists/$notExists`、`$in/$nin` 給子查詢物件、`*_ago`(原即語法錯).
+  - B11/B14 欄位層 `$and/$or`、`$or` 給物件、表.欄鍵、含 `.` `"` 空白 `*` 之欄名鍵、JSON 片段帶引號或接轉型.
+  - B12 order 為字串、陣列、`1/-1`、非 asc/desc 之字串(原為原樣拼接 SQL).
+  - B15 `$gt…$ilike` 給 null(原恆無命中).
+  - B17 深度>32、綁定參數>65535、節點>100000.
+- 寫入路徑(Q6):`insert`/`insertBulk`/`save` 之 INSERT 與 `save(…,{autoInsert:false})` 之 UPDATE 改為手寫參數化 SQL,不再經 mongo-sql 之 `values`/`updates` 輔助:帶 `type` 屬性之物件(含 Date、陣列、Buffer、被汙染之原型)由「當子查詢(失敗或跨表讀取)」改為一般綁定參數(行為修正);含雙引號之資料鍵由「破壞語句」改為正確引用(欄不存在由 PG 回報);主鍵值為包裝物件(`Object(5)`)或帶附加屬性之 Date 者視為無效主鍵(原 `del` 無 where 而刪全表);`save(…,{autoInsert:false})` 之資料鍵 `$inc/$dec/$custom` 與 `$..$` 字串值不再生效(原為原始 SQL/欄引用),非識別字欄名鍵整批 reject.
+- run03(原 T3 與「主鍵可來自原型」;2026-10-17;版本 patch,Q9 原裁示不變):
+  - B22 `createTable`:欄名鍵與 pk 須為識別字、表名須經 `cvTable` 檢核——不合者於送出任何語句之前整批 reject(原:資料鍵直接內插 DDL,`{time:1,['x int) ; CREATE TABLE vo_pwned(a']:{}}` 實測堆疊建出第二張表);含 `"`、空白、`;`、`.`、`-` 等之欄名鍵今 reject(原:語法錯誤或被內插為額外 DDL);表名含 `"` 而非完整引號識別字、或帶 `->1`/`::型別` 尾巴者今 reject;非字串或空字串表名今 reject(原:`CREATE TABLE undefined …`).DDL 改經 `pgq`,不可堆疊.
+    - **HEAD 下原本可運作而今被拒者(外審 opus F2/F4/F5 補記,逐項 HEAD 對照實測)**:①欄名鍵含 `$`(`a$b`)、>63 bytes、非字母之符號字元(emoji、`°`)、`Infinity`——原可建表且 insert 寫得進(PG 對未引號識別字放行這些字元),今 reject(find/UPDATE 欄名文法本即不支援這些鍵);②以「預先加雙引號之欄名鍵」(`{'"userName"': 'x'}`,HEAD 唯一建得出保留大小寫欄之寫法)建表,今 reject——**遷移:改寫 `{userName: 'x'}` 即得 `"userName"` 欄**;③`pk` 參數非識別字(原:不內插、若不在樣本中則建出無主鍵表)今 reject;④表名含空白/關鍵字等 DDL 片段——如 `createTable('IF NOT EXISTS t', …)`(HEAD 以內插而當冪等建表用)、`'TEMP t'`、`'t (a int)'`——今 reject(`invalid table name`),**不再被當 DDL 片段**;一般名稱、`schema.table`、完整雙引號名稱(含 `$`、大寫)不受影響;⑤樣本物件僅有繼承可列舉鍵(`Object.create({time:1})`)原建出零欄表,今 reject(`is not an effective object`).
+  - B23 `createTable` 欄名/表名改為雙引號引用,**不再折為小寫**:`{userName:1}` 原得欄 `username`(而 insert/save/find 以 `"userName"` 引用,對不上),今得欄 `userName`;表名 `'MyTable'` 原得 `mytable`(insert 寫 `"MyTable"`,對不上),今得 `"MyTable"`.全小寫者不變.唯一受影響之用法:建表範例物件/表名含大寫、其後 insert/save/find 卻用小寫(原可運作,今 PG 回報欄/表不存在),補救為範例物件改用小寫.
+  - B24 `save`(autoInsert:true)之 `ON CONFLICT … DO UPDATE SET`:值為 `undefined` 之鍵不再進 `SET`(原:`k = EXCLUDED.k` 把既有欄清成 NULL/預設值,且 `undefined` 惡意鍵不受 PG 驗證而可跨表讀值);欄名改雙引號引用(原未引號:含大寫/空白/連字號之鍵折疊成他欄或語法錯誤);無可更新欄時 `DO NOTHING`(同原).`insert` 之 `ON CONFLICT (…)`、`returnList` 時之 `RETURNING …` 的 pk 名改雙引號引用(原未引號,大寫 pk 折為小寫而對不上;`insertBulk` 不帶這兩個子句).
+  - B25 `opt.pk` 為非空字串但不合識別字文法(含 `"`、空白、`;`、`.`、`-`、`$`、數字開頭、>63 bytes、`__proto__` 等)者,建構(`WOrmPostgresql(opt)`)拋 `Error('invalid opt.pk: …')`(原:接受並內插進 `ON CONFLICT`/`RETURNING`,亦以 `get(v, pk)` 當 lodash 路徑讀).**相容影響**:`opt.pk` 含 `$`(如 `'a$b'`)或 `Infinity` 者原可運作(`$` 為 PG 未引號識別字合法字元,五個函數皆可用;`Infinity` 則被 mongo-sql 視為陣列索引而 where 錯亂),今建構即拋錯;補救為改用不含 `$` 之欄名(需 `ALTER TABLE … RENAME COLUMN`).
+  - B26 INSERT 資料鍵(值非 `undefined`)含 NUL 或孤立代理字元:insert/insertBulk 整批 reject、save(autoInsert:true)該筆 `ok:0`,錯誤為 `invalid data key: …`(原:NUL 得協定層錯誤 `insufficient data left in message`;孤立代理字元寫入以 U+FFFD 為名之欄).
+  - B27 **主鍵只讀自有可列舉屬性**(R10):`insert`/`insertBulk`/`save`/`del` 之資料元素,主鍵在原型(`Object.create({time:12})`、類別原型 getter、被 `Object.prototype.time` 汙染)者,視為缺主鍵——insert/insertBulk/save 整批 reject(`invalid data[i].time[undefined]`)、del 該筆 `ok:0`(`invalid time[undefined]`);原:讀得繼承值而作用於該值所指之列(資料型汙染下 `del([{}])` 刪掉汙染值所指之列)、或 save 該筆因無自有欄而逐筆 `ok:0 no column to insert`.主鍵須為資料物件之自有可列舉屬性(一般物件、JSON.parse 結果皆是).
+- 第 33 項批 1(系列條件白名單;2026-10-19;版本 patch 以全庫慣例,由使用者流程決定,不設過渡期):find 由 wsemi `cvOrmFind` 檢核(R11)後,以下**原本可用**(或靜默放行)者今整批 reject(`invalid find: … at […]`)或改變語意.**「原行為」逐項以 HEAD(1.0.31,`git show HEAD:` 副本於 `tmp/head/src`)對真 PG 17 實跑為準**(探測腳本 `tmp/probe33/probe.mjs`,結果 `tmp/probe33/out-head.json`/`out-head2.json`),非取自方案 §5.1 之敘述:
+  - B28 移除運算子 `$like`、`$ilike`(原:LIKE/ILIKE 比對,實跑命中)、`$null`、`$notNull`(原:`is [not] null`)、`$equals`(原:`=`/`is null`;`$eq` 原 reject)、欄位層 `$not`(純量與運算子物件,原:`not …`,NULL 列不命中):今 `unsupported operator`.替代:`$like` 無(select 後記憶體過濾)、`$null:true` → `{col:null}`、`$notNull:true` → `{col:{$ne:null}}`、`$equals` → `$eq`、`$not` → `$ne`/`$nin`/反向比較.
+  - B29 `$in`/`$nin` 元素含 null(原:`$in:['x',null]` → `(in or is null)`,`$in:[null]` → `is null`,`$nin:[null]` → `is not null`,`$nin:['x',null]` 原已 reject):今 `null is not allowed here`.替代:`{$or:[{c:'x'},{c:null}]}`、`{c:null}`、`{c:{$ne:null}}`.
+  - B30 bigint、Buffer 值(原:bigint 作綁定參數命中,Buffer 比對 bytea 欄命中):今 `unsupported value type`.替代:bigint → 數值字串或數值(PG 依欄型轉換);Buffer 無(改以他欄過濾或記憶體過濾).
+  - B31 JSON 取值鍵與 `::` 轉型鍵(原:`js->>k`、`js->k`、`js->a->>b`、`value::text`、`ts::date`+`$gte` 命中;`js->>0` 取 jsonb **陣列**之第 0 個元素而命中〔實測 `js=[7,8]` 之列被 `{'js->>0':'7'}` 命中〕,對 jsonb 物件則命中 0 筆;`js#>>k`、`js#>k` 因 mongo-sql 只輸出單一鍵而 PG 要求陣列字面量,**原即 `malformed array literal` 失敗**):今 `unsupported column name`.替代:select 後記憶體過濾,或以 view/產生欄.(注意:`cvOrder` 的 order 鍵未改,仍接受此二寫法.)
+  - B32 `$and` 內 `{}` 元素(原:被丟棄當恆真,`$and:[{name:'aa'},{}]` 命中 name='aa'):今 `empty condition`.
+  - B33 **布林 `$ne` 語意改變**(原:`{ok:{$ne:true}}` → `IS NOT TRUE`,**含 NULL 列**;`$ne:false` → `IS NOT FALSE` 亦含 NULL 列;實跑於 8 列種子:`$ne:true` 命中 [2,3,6,8]、`$ne:false` 命中 [1,3,4,5,7,8],其中 3、8 為 `ok IS NULL`):今為 SQL 三值,`$ne:true` → [2,6]、`$ne:false` → [1,4,5,7](不含 NULL 列);**會改變既有查詢之命中集合**.要含 NULL 列:`{$or:[{ok:null},{ok:false}]}`(對應原 `$ne:true`).
+  - B34 規模上限(共用預設):`$and/$or` >1000 項(原:實跑 1001 項皆接受,上限只有節點 100000)、`$in/$nin` >10000 元素(原:實跑 10001 與 65535 元素皆接受,上限為綁定參數 65535):今 `array is too large`.欄名上限由 200 字元改 128 字元(pg 63 bytes 原即較嚴,無實質變化,僅訊息改為 `column name is too long (> 128)`).
+  - B35 頂層/非頂層原型被改為 `null`/`Object.prototype` 之內建品牌物件(Map、Set、Promise、ArrayBuffer、WeakMap…)與頂層 `new Proxy({}, {})`(原:實跑頂層 `Object.setPrototypeOf(new Map([['name','aa']]), null)` 與 Set 被當**全部**——`delAll` 刪光 8 列;帶自有鍵者被當條件 `{name:'aa'}`,放在 `$or`/運算子物件內亦然;**空的**此類物件放在 `$or`/`$and` 內原即 reject(`empty condition`);`new Proxy({}, {})` 被當全部):今 `condition must be a plain object`/`an empty find must be an ordinary object`(wsemi 1.9.20 規則 2、16).非空 Proxy 包一般物件照常接受.
+  - B38 實作面補強(外審 sol F01、F02;非行為破壞):第二階段不再以索引指派建立陣列元素(`Array.prototype` 上之數字索引 accessor 會令指派被吞掉而已檢核之條件被清空,實測 `{$and:[{s:'aa'}]}` 變成 `delete from "t"` 全刪;HEAD 之 `push` 同樣可重現):`$and/$or` 清單、碰撞收集器直接建為 null 原型索引物件,`$in/$nin` 集合以 `setOwn`(defineProperty)定義元素;`$..$` 字串等值原被計 2 個綁定參數(合法的 65535 個參數會被誤拒),今計 1.
+  - B36 **新增支援(非破壞)**:`$eq`(原 reject,今譯為 mongo-sql `$equals`);首尾皆 `$` 之字串於等值、`$eq`、`$ne`、`$in`、`$nin` 為字面值(原:等值與 `$ne` reject,`$in/$nin` 元素原已可);`$gt $gte $lt $lte` 給此類字串仍 reject(訊息改為 pg 專屬).
+  - B37 錯誤訊息:格式 `invalid find: <原因> at [<路徑>]` 與型別(`select` reject `Error`、`delAll` 之 DB 錯誤仍為字串)不變;原因詞彙改由 `cvOrmFind` 提供(多數相同,如 `unsupported operator [$x]`、`empty condition`;`$..$` 字串之訊息不再回顯值).
+- 第 58、76 項(knex 取代 mongo-sql、欄名解析 fail-closed;2026-10-20;版本依發布流程由使用者決定;**「原行為」逐項以 HEAD(1.0.33,`git show HEAD:src/*.mjs` 副本於 `tmp/head2/src`)對真 PG 17 以案例表實跑為準**,歸類代號 C 見 R16):
+  - B39 (C2,缺陷修正,第 76 項)欄名恰為函數名(`concat`、`to_json`、`to_jsonb`、`row_to_json`、`pg_typeof`、`num_nulls`、`quote_literal`…)或系統欄:原 HEAD 以整列/系統欄求值,`delAll({concat:{$ne:'x'}})`、`{tableoid:{$gt:0}}`、`{to_jsonb:{$gt:0}}`、`{pg_typeof:{$gt:0}}`、`{quote_literal:{$nin:[…]}}` 等**刪光 14/14 列**;今函數名一律 42703(`select` 為 pg 錯誤物件、`delAll` 為字串),資料不變.
+  - B40 (C3)系統欄名(`ctid tableoid xmin xmax cmin cmax`)於 find/order:原「成立或 DB 型別錯」,今 `invalid find|order: unsupported column name [ctid] at […]`;視圖輸出欄同名者一併被拒(收窄).
+  - B41 (C1,放寬)首尾皆 `$` 之字串於 `$gt $gte $lt $lte`:原 reject,今為字面值.
+  - B42 (C11,放寬,R4)主鍵值首尾皆 `$` 之字串:原視為無效主鍵(`selectByPk` null、`del`/`save` `ok:0`、insert 整批 reject),今為一般字面值——text 主鍵表作用於該字面主鍵之列,其他主鍵型別為 PG 型別錯(見〈已知限制〉).
+  - B43 (C8,放寬)表名含 `$`、`+`、`(` 等時 `$nin` 與給首尾 `$` 字串之 `$ne`:原 reject(`ninOk`),今可用.
+  - B44 (C4/C9/C10,放寬)欄名 `Infinity`(find、order、`opt.pk`、`createTable`):原 reject/建構拋錯,今為一般欄名(PG 決定欄是否存在);insert/save 之資料鍵本就未拒收 `Infinity`(HEAD 之 `cvColumn` 即接受,外審 sol F07 更正此列原含「`save` 資料鍵」之誤).
+  - B45 (C5/C5A,**收窄**,R3)order 鍵含 JSON 取值(`->` `->>`,原可用;`#>` `#>>` 原即 22P02 失敗)或 `::` 轉型:今 `invalid order`;全部自有套件之 repo 皆無呼叫端使用.
+  - B46 (C7,修正)`opt.cl` 為預引號表名(`'"Po_Q"'`):原 select/selectByPk/save/del/delAll 皆 42601,今皆可用.
+  - B47 (C9/C10)`opt.pk` 為系統欄名:原「建構成功但任何表都不可能有此欄」,今建構拋 `invalid opt.pk: system column names (…) are not supported`;`save(autoInsert:false)` 資料鍵/`createTable` 欄名為系統欄名:原由 PG 拒絕(逐筆 ok:0 或 42701),今整批 `invalid`.
+  - B48 (INFO)未知欄之 PG 錯誤文字 `column t.c does not exist` → `column "c" does not exist`(皆 42703);`Object.prototype` 等被汙染 knex 內部讀取名稱時 `select`/`delAll` fail-closed reject(R12).
+  - B49 (實作面)SQL 產生由 mongo-sql 換 knex(只建 SQL);依賴 `mongo-sql` → `knex`;測試固定埠與容器收尾 `-v`(R15).
+- 第 66 項批 1e(字串良構,R17)——凡原本靜默放行或誤中而今拒收/改處置:
+  - B50 主鍵字串含孤立代理字元的 `save`:原整批 reject(訊息 `invalid data[k].<pk>[<逸出值>]`),今該筆 `{ok:0,err}`、同批其他筆照常(D5);`insert`/`insertBulk` 仍整批 reject,訊息改為不回顯值之 `invalid id: string contains lone surrogate at [data[k].<pk>]`;`del` 該筆 `ok:0`,`err` 改同詞彙(帶批次索引);`selectByPk` 仍回 `null`.
+  - B51 所有無效主鍵之訊息改固定詞彙(`invalid id: <primary key is missing|string is empty|unsupported primary key value|string contains lone surrogate|string contains NUL> at [data[k].<pk>]`),不再回顯值(原 `invalid data[k].<pk>[<值>]`、`invalid <pk>[<值>]`);未帶有效主鍵之 `save` 仍整批 reject(T6).
+  - B52 寫入資料之字串值與鍵名(含巢狀物件、陣列元素、Map/Set 等)含孤立代理字元:原被 UTF-8 靜默改寫為 U+FFFD 後寫入(TEXT 欄)或由 JSONB 回報 DB 錯誤,今於連線前拒收(`invalid data: string contains lone surrogate at [data[k].<路徑>]`;insert/insertBulk 整批、save 逐筆);鍵名孤立代理即使值為 `undefined` 亦拒收(原不寫入故不檢).
+  - B53 `opt.url`、`opt.db`、`opt.cl` 含孤立代理字元或 NUL:原建構成功(孤立代理經 UTF-8 變 U+FFFD,`cl` 誤中名為 `t`+U+FFFD 之他表並可被 `delAll` 清空),今建構即 `throw Error('invalid opt.<名>: <原因>')`.
+  - B54 寫入之頂層資料鍵含 NUL:原連線後、交易內才由 `colsOf` 拒收(訊息 `invalid data key`),今連線前拒收(`invalid data key: contains NUL at [data[k].<invalid key>]`).
+  - B55 `createTable` 之表名/主鍵名/樣本物件鍵不合:原連線後才檢核,今連線前(仍 `invalid createTable: …`).
+  - B56 `save`/`del` 各筆皆已逐筆失敗者不再連線:DB 不可連線時原整批連線錯誤 reject,今回逐筆結果(批次中仍有待處理之筆時連線失敗仍整批 reject).
+  - B57 `save` 之 `error`/`change(insert)` 事件交寫入複本當下之獨立快照(原交待寫入之複本本身);依賴 wsemi ≥ 1.9.24(`chkOrmStr`、`chkOrmData`).
+- 第 789 項(`order` 之一般物件判定改 wsemi `isPlainObj`;2026-12-01;依賴 wsemi ≥ 1.9.91;版本依發布流程由使用者決定):只影響非常規之 `order`,通道不變(error 事件恰一次、`data` 為 `null`、reject、不連線):
+  - B58 他 realm 之一般物件、`get` 陷阱偽造 `Symbol.toStringTag` 之 Proxy 一般物件:原 reject `order must be a plain object`,今接受.
+  - B59 `get` 陷阱拋錯而原型、鍵與描述子可讀之 Proxy:原 reject `must be a readable value`,今接受(`get` 不被呼叫).
+  - B60 訊息改變(仍 reject):自有 `Symbol.toStringTag` 資料屬性 → `symbol key is not allowed`;`arguments` → `non-enumerable property [length] is not allowed`;`getPrototypeOf` 只於第 1 次拋錯 → `order must be a plain object`(原 `must be a readable value`).詳見 R3.
+- 逾時、單一失敗通道、快取(op1534,2026-12-24;晚於 1.0.108;版本依發布流程由使用者決定;README〈Breaking changes (timeouts, one failure channel, cache)〉逐條附 Before／Now／What to do;函數名、引數、resolve 之形狀與送出之 SQL 文字不變):
+  - B61 連線逾 30 秒、單句逾 5 分鐘者現在會失敗(原無上限而永不落定);關閉至多等 5 秒(R24).
+  - B62 連線送出 `statement_timeout`,取代角色層或資料庫層之設定;連線字串自帶者仍優先,但只改變伺服器端之上限,客端仍於 `queryTimeoutMs` 加 5 秒放棄.
+  - B63 `delAll`、`createTable` 之資料庫錯誤以錯誤物件 reject(原為訊息字串);`select` 之 `can not select by find` 亦改為 `Error` 物件.
+  - B64 操作與關閉皆失敗時 reject 操作自身之錯誤且發 1 次 `error` 事件(原為關閉之錯誤、無事件).
+  - B65 `select`、`selectByPk` 於列已收到而關閉失敗時 resolve(原 reject).
+  - B66 建構驅動失敗(如網址無法解析)發 1 次 `error` 事件(原無事件).
+  - B67 取不到訊息之錯誤,事件訊息與逐筆 `err` 為 `unknown error`(原為 `Error`、`AggregateError`、空字串、數字或無此值);自身無訊息之 `AggregateError` 為其 `errors` 各項之訊息;逐筆 `err` 恆為字串.
+  - B68 `save` 之 `option.autoInsert` 為 `null`、`0`、`''`、`NaN` 者改為預設 `true`(原為關閉).
+  - B69 `change` 事件之 `res` 為複本(原為回傳之同一物件).
+  - B70 綁定值之 `toPostgres` 拋出 `undefined`、`null`、`''` 者為失敗:`save` 該筆 `ok:0`,`insert`、`insertBulk` 整批 reject(原被當成功而未寫入).
+  - B71 `order` 錯誤訊息之 C1、行分隔、方向與零寬字元亦顯示為 `?`(原原樣輸出).
+  - B72 連線階段以任何原因失敗者,本套件中斷該連線(原留著至伺服器關線,行程因此無法結束);錯誤不變(R24 S64).
+- 一批之列、`undefined` 欄、內容相同之判定(2026-12-26;晚於 1.0.109;README〈Breaking changes (rows, `undefined` fields, unchanged content, bytes, arrays in JSON columns)〉):
+  - B73 `[{}]` 為一列沒有主鍵之資料:`insert`、`insertBulk`、`save` 整批 reject,`del` 該筆 `ok:0`(原為空結果)(R27).
+  - B74 `save` 於沒有資料時亦檢核 `option` 與 `option.autoInsert`,不可讀者 reject(原回 `[]`)(R27).
+  - B75 `save` 之 `undefined` 欄不算改動;`autoInsert:false` 而只有 `undefined` 欄者為 `ok:1`、`nModified:0`、無 `error` 事件(原 `ok:0`、`no column to update`)(R26).
+  - B76 `save` 之 `nModified` 以存入後之內容判定;內容相同者不執行更新,`UPDATE` 觸發器不觸發(`autoInsert:false` 而須經資料庫轉換才知相同者除外,仍執行更新)(R26).
+  - B77 第一層欄位為 `ArrayBuffer`、`SharedArrayBuffer` 者存其位元組(原存為文字 `{}`)(R28).
+  - B78 第一層欄位為 `Blob`(含 `File`)者失敗(原存為文字 `{}`)(R28).
+  - B79 JSON、JSONB 欄收到之陣列以 JSON 存入(原 `[]` 存為 `{}`,其餘被拒);有陣列值之 `insert`、`insertBulk` 多一句查詢而須 `SELECT` 權限(R28).
+  - B80 `save` 對 JSON 欄之字串一律送出(原與讀回之字串相等者視為相同而不寫)(R26).
+- 位元組值於數值、日期、時間、布林欄,陣列於 `BYTEA` 欄(2026-12-27;晚於 1.0.110;README〈Breaking changes (bytes in number, date and boolean columns, arrays in `BYTEA` columns)〉):
+  - B81 數值、日期、時間、布林欄之位元組值失敗(原長度恰合者靜默存成他值,其餘由伺服器以他種訊息拒絕);有位元組值之 `insert`、`insertBulk` 多一句查詢而須 `SELECT` 權限(R28 S75).
+  - B82 `BYTEA` 欄之陣列失敗(原存成 PostgreSQL 陣列文字之位元組)(R28 S76).
+  - B83 逾 63 位元組之資料鍵失敗(原由伺服器截短,有同名之欄者靜默寫入該欄,無者以欄不存在拒絕)(R28 S78).
+  - B84 S73、S75、S76 之訊息由 `[data[<k>]]` 改為 `[data[<k>].<欄>]`(1.0.110 只有 S73 已發布)(R28 S77).
+- 2026-12-27(第 1681 項,ob1681;晚於 1.0.111;統一規格 T14):
+  - B85 `opt.url`、`opt.db`、`opt.cl` 給了而不是有內容之字串者,建構拋錯(原忽略而用預設)(R29 S81).
+  - B86 `opt` 給了而不是物件者(字串、數字、陣列、函數、`Map` 等),建構拋錯(原忽略而全部用預設)(R29 S82).
+  - B87 `opt.db` 一律依字面使用,只為名稱;連線參數寫於 `opt.url`,資料庫不因之而異(R29 S85、S87).
+  - B88 `opt.db`,與 `opt.cl` 之任一段名稱逾 63 位元組者,建構拋錯(原由伺服器截短)(R29 S86).
+  - B89 `opt.url` 於主機之後另有路徑者,建構拋錯(原照收而所用之資料庫不是 `opt.db` 所給者)(R29 S87).
+  - B90 `createTable` 之表名以雙引號書寫而任一段逾 63 位元組者拒絕(原由伺服器截短)(R29 S88).
+  - B91 `opt.url` 未以 `scheme:` 開頭或其前有空白者,建構拋錯(原照收而驅動改連預設之主機)(R29 S87).
+- 2026-12-29(kc1775;晚於 1.0.113;README〈Breaking changes (elements that are not objects, event listeners, JSON columns, `createTable` key)〉):
+  - B92 批次內有不是物件之元素者,訊息改為 `invalid data[<k>]: must be an object`(原為缺主鍵之訊息)(R31).
+  - B93 帶自訂 `Symbol.toStringTag` 而有自有欄位之單一物件為一列(原視為沒有資料)(R31).
+  - B94 原型上之存取器不執行,亦不受良構檢核(R32).
+  - B95 每個訂閱函數皆被呼叫;拋錯者與被拒絕之 `async` 訂閱函數各輸出一次診斷(R30).
+  - B96 `save` 對 `JSON` 欄:鍵之順序不同者寫入(原判為相同)(R33).
+  - B97 `save` 對帶 `toJSON` 之值以其回傳值比較(原以自身欄位比較)(R33).
+  - B98 `createTable` 之主鍵名不在樣本內者拒絕(原建出沒有主鍵之表)(R9).
+  - B99 他領域之 `ArrayBuffer`、`SharedArrayBuffer` 存入其位元組(原為 `{}`),他領域之 `Date` 可為主鍵(原無效)(R32、R5).
+  - B100 內容已轉移之 `Buffer` 整批拒絕(原存為 0 個位元組)(R32).
+- 2026-12-31(pr1924,統一規格 T15;晚於 1.0.114;README〈Breaking changes (built-in values that carry fields, bytes that cannot be read, accessors in events)〉):
+  - B101 帶自有欄位之內建值(`Blob`、`File`、`URL`、`AbortSignal` 等與其子類別之實例,及以內建類別之原型為原型之物件)不是一列:批次內者整批拒絕,單獨給予者為沒有資料,`del` 該筆 `ok:0`(原存為一列).唯一元素為空值者不看標籤:標籤為 `Object` 之空 `Map` 拒絕(原為沒有資料),帶自訂標籤之空陣列為沒有資料(原拒絕)(R31).
+  - B102 緩衝區縮小至容不下之位元組值整批拒絕(原存為 0 個位元組)(R32).
+  - B103 `opt` 為帶欄位之 `Blob`、`File`、`DOMException` 等內建值者建構拋錯(原讀其欄位為選項);標籤為 `Array` 等之一般物件照收(原拒絕)(R29).
+  - B104 `save`、`del` 逐筆事件之列,與含須換算之位元組值或 JSON 欄之列,讀原型上之存取器得 `undefined`(原執行之)(R32).
+  - B105 `del` 對不是一列之元素不讀取其主鍵(原執行主鍵存取器,拋錯者整批拒絕);批次內不是一列之元素,於 `error` 事件之 `data` 為原物件(原為複本)(R31).
+- 不變:`{}`/未給 find 為全部、`$in:[]` 恆假、受支援運算子(`$ne $gt $gte $lt $lte $in $nin` 與欄位等值、`$and`、`$or`)之 SQL 與 values(以 1500 筆隨機白名單 find 差分驗證:HEAD 與現行 mongo-sql 輸入之 SQL/values 逐字相同、命中集合相同,僅限不含 B33/B36 轉譯類者)、Date(`opt.nin` 表名守門為 mongo-sql 時代之性質,第 58 項後已移除,`$nin` 於含 `$` 之表名亦可用,C8).

@@ -9,7 +9,7 @@ import lowerFindEq from 'wsemi/src/lowerFindEq.mjs'
 
 
 //cvFind/cvOrder/cvKey/cvColumn 與 wsemi chkOrmStr(主鍵、表名、資料鍵之良構判定,第 66 項起取代本模組私有之 isCleanStr)之純函數測試(不連線, 不需 docker).
-//規格句見 sgud/rule/rulebook.md 開頭(S1–S14)與 tmp/brief-tests.md 之行為變更:
+//規格句見 sgud/rule/rulebook_spec.md 開頭(S1–S14)與 tmp/brief-tests.md 之行為變更:
 //  S2 不支援之運算子與無法轉譯之值必須 reject  S3 空清單與 undefined 不得成為恆真
 //  S4 受支援語意不變(預期 SQL 與 values 皆依 SQL 語意手寫, 不取自被測碼)
 //  S5 訊息格式 invalid find: <原因> at [<路徑>]  S7 order  S8 快取鍵  S12 布林 $ne 三值

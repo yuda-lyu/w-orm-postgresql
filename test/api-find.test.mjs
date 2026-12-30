@@ -6,7 +6,7 @@ import { startPg, stopPg, connectPg } from './tools/pgContainer.mjs'
 
 
 //條件(find)與排序(order)之轉譯與 reject 測試. 真 PostgreSQL(自建容器, 測畢即銷毀), 不 mock 接縫.
-//規格句見 sgud/rule/rulebook.md 開頭(S1–S8), 摘要:
+//規格句見 sgud/rule/rulebook_spec.md 開頭(S1–S8), 摘要:
 //  S1 同一 find 於 select 命中之數據, 即 delAll 刪除之數據
 //  S2 不支援之運算子與無法轉譯之值必須 reject(整批性錯誤), 不得靜默忽略, 改變語意或擴大刪除範圍
 //  S3 恆真恆假須明確, 不得因條件清單恰為空或某值為 undefined 而成為刪全表({} 或未給 find 刻意為全部)

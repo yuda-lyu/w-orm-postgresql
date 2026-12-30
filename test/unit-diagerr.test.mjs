@@ -10,7 +10,7 @@ import { collectOp } from './tools/readableInputs.mjs'
 //       使用端存取器與Proxy陷阱拋出之值(複製階段、option與樣本之讀取)不轉出, 一律本套件固定詞彙(第557項對齊A2、A3; F5、F6)
 //  D3-b 本套件自身以固定詞彙組成之錯誤不經遮罩(對固定字串挖空會讓缺口反推短密碼): 密碼恰為其子字串時仍原樣
 //  D3-c save與del逐筆結果之err、error事件之訊息引數皆與reject同源(接縫遮罩後之值), 不含憑證
-//站點全集見sgud/rule/rulebook.md〈R18〉之站點表; 下列各describe之編號(F1..F6、O1..)對應該表
+//站點全集見sgud/rule/rulebook_diag.md〈R18〉之站點表; 下列各describe之編號(F1..F6、O1..)對應該表
 
 
 let OPS = [

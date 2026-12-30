@@ -1,4 +1,4 @@
-//寫入路徑(insert、insertBulk、save)與DDL(createTable)之SQL產生與名稱檢核, 規則見sgud/rule/rulebook.md R7、R9, 規格句W1、W2、W4~W7:
+//寫入路徑(insert、insertBulk、save)與DDL(createTable)之SQL產生與名稱檢核, 規則見sgud/rule/rulebook_write.md R7、rulebook_sql.md R9, 規格句W1、W2、W4~W7:
 // 1. INSERT為手寫參數化SQL: 所有值皆以綁定參數送出, 含type鍵之物件(如GeoJSON)、Date、陣列、Buffer皆為一般值(不會被當成子查詢);
 //    物件值由pg序列化(JSON.stringify, 或其toPostgres); save之JSON、JSONB欄者先序列化恰一次, 比較與送出皆用該份文字(jsonTexts, R33)
 // 2. 欄名於INSERT以雙引號引用並將內含之雙引號加倍; 含NUL或孤立代理字元之鍵為檢核錯誤
@@ -237,7 +237,8 @@ let isJsonCol = (oid) => oid === oidJson || oid === oidJsonb
 let oidBytea = 17
 let oidsNoBytes = [16, 20, 21, 23, 26, 700, 701, 790, 1082, 1083, 1114, 1184, 1186, 1266, 1700]
 
-//cvFields, 逐一轉換一筆數據之第一層欄位值(自有可列舉屬性), 皆無異動時回傳原物件, 有異動時另建新物件: 列可能即為呼叫端之物件(無法複製者), 不得改寫
+//cvFields, 逐一轉換一筆數據之第一層欄位值(自有可列舉屬性), 皆無異動時回傳原物件, 有異動時另建新物件: 列可能即為呼叫端之物件(無法複製者), 不得改寫;
+//另建者帶同自有不可列舉之屬性, 即遮蔽原型上存取器者(R32): 其後之讀取與事件之data仍不執行呼叫端之程式. 以本函數另建者皆於此一處補回
 let cvFields = (row, fun) => {
     let ks = Object.keys(row)
     let vs = ks.map((k) => row[k])
@@ -249,6 +250,12 @@ let cvFields = (row, fun) => {
     ks.forEach((k, i) => {
         Object.defineProperty(r, k, { __proto__: null, value: ts[i], enumerable: true, writable: true, configurable: true }) //描述子null原型, 免受Object.prototype.get/set汙染
     })
+    for (let k of Reflect.ownKeys(row)) {
+        let d = Object.getOwnPropertyDescriptor(row, k)
+        if (!d.enumerable) {
+            Object.defineProperty(r, k, { __proto__: null, ...d })
+        }
+    }
     return r
 }
 
@@ -262,7 +269,9 @@ export function columnTypes(fields) {
     return new Map(map(fields, (f) => [f.name, f.dataTypeID]))
 }
 
-//ArrayBuffer、SharedArrayBuffer、Blob以instanceof判定: 每一欄值皆須判定, 以內部槽判定者(wsemi之isab、isblob)對其他值每次耗時數微秒, 大批寫入時逾其餘檢核之總和; 他領域者已於複製時轉為本領域(copyRows)
+//ArrayBuffer、SharedArrayBuffer、Blob以instanceof判定: 每一欄值皆須判定, 以內部槽判定者(wsemi之isab、isblob)對其他值每次耗時數微秒, 大批寫入時逾其餘檢核之總和(十萬列各8欄約多4秒)
+//他領域(如vm)之ArrayBuffer、SharedArrayBuffer已於複製時轉為本領域(copyRows). Blob只認執行環境之全域類別: Node.js之他領域沒有Blob; 其他實作(如jsdom)之同名物件為一般物件;
+//  不改看標籤: Blob等不複製而仍為呼叫端之原物件, 讀取標籤會執行其原型上之存取器(R32)
 /**
  * 將一筆數據第一層之ArrayBuffer與SharedArrayBuffer換為同一段記憶體之Buffer(R28)
  *
@@ -276,7 +285,7 @@ export function bytesToBuffer(row) {
 }
 
 /**
- * 取一筆數據第一層之值為Blob(含File)之欄名, 其內容只能非同步取得, 驅動會送出{}(R28)
+ * 取一筆數據第一層之值為Blob(含File; 只認執行環境之全域類別)之欄名, 其內容只能非同步取得, 驅動會送出{}(R28)
  *
  * 自帶toPostgres或toJSON者以其回傳值存入, 不在此列.
  *

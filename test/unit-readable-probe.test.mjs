@@ -517,7 +517,9 @@ describe('site inventory of the probes (R19: no local probe, every site is wsemi
     it('no local probe implementation (the read of the internal tag and keys is owned by wsemi)', function() {
         for (let f of fs.readdirSync('./src')) {
             let t = srcOf(f).join('\n')
-            assert.ok(!/probeReadable|assertReadable|isUnreadable(?!Data|Order)|\bnew Proxy\b/.test(t), f)
+            //copyBytes之isUnreadable只看一個位元組值之緩衝區可否讀取, 不是可讀性之探針
+            let own = f === 'copyBytes.mjs' ? /probeReadable|assertReadable|\bnew Proxy\b/ : /probeReadable|assertReadable|isUnreadable(?!Data|Order)|\bnew Proxy\b/
+            assert.ok(!own.test(t), f)
         }
     })
 

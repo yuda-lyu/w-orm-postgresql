@@ -1,7 +1,7 @@
 import assert from 'assert/strict'
 import { spawnSync } from 'child_process'
 import pgUtils from 'pg/lib/utils.js'
-import cloneRow from '../src/cloneRow.mjs'
+import { copyForEvent } from '../src/copyRows.mjs'
 import { columnTypes, unfitOf } from '../src/cvWrite.mjs'
 import { fakeOf, build, runOp } from './tools/fakePg.mjs'
 
@@ -865,18 +865,71 @@ describe('unit-rowinput: the rows given to the events during a write are copies 
 
     }
 
-    it('red: cloneRow: a Buffer is copied also under the condition of the bundled dist, where cloneDeep of lodash shares its memory', function() {
+    //SITES, [呼叫, 各列]; 各列依序落在不同之發出處, 其最末之整批事件帶同一批之列
+    let SITES = {
+        'save: refused before connecting, refused for its column, inserted, refused by PostgreSQL': [
+            (w, rows) => w.save(rows),
+            [{ id: 'a', ['n'.repeat(64)]: 1 }, { id: 'b', n: Buffer.from('ab') }, { id: 'c', b: Buffer.from('cd') }, { id: 'd', b: Buffer.from('ef') }],
+            [0, 0, 1, 0],
+        ],
+        'del: refused before connecting, refused by PostgreSQL, deleted': [
+            (w, rows) => w.del(rows),
+            [{ n: 1 }, { id: 'b', n: 2 }, { id: 'c', n: 3 }],
+            [0, 0, 1],
+        ],
+    }
+    for (let [nm, [run, rows, oks]] of Object.entries(SITES)) {
+        it(`control: ${nm}: a listener that rewrites the row it receives does not change that row in the change event of the whole call`, async function() {
+            let n = 0
+            let Fake = fakeOf({
+                query: (t) => {
+                    if (t.startsWith('select')) {
+                        return { rows: [], fields: [['id', 25], ['n', 23], ['b', 17]].map(([name, dataTypeID]) => ({ name, dataTypeID })), rowCount: 0 }
+                    }
+                    if (t.startsWith('insert')) {
+                        return ++n === 2 ? { throws: new Error('refused') } : { rows: [{ inserted: true }], rowCount: 1 }
+                    }
+                    return t.startsWith('delete') ? (++n === 1 ? { throws: new Error('refused') } : { rows: [], rowCount: 1 }) : undefined
+                },
+            })
+            let w = build(Fake)
+            let textOf = (row) => Object.entries(row).map(([k, v]) => [k, Buffer.isBuffer(v) ? hex(v) : v])
+            let want = rows.map(textOf)
+            let singles = []
+            let whole = []
+            for (let ev of ['change', 'error']) {
+                w.on(ev, (mode, data) => {
+                    if (data.length > 1) {
+                        whole.push(data.map(textOf))
+                        return
+                    }
+                    singles.push(textOf(data[0]))
+                    for (let k of Object.keys(data[0])) {
+                        data[0][k] = 'rewritten'
+                    }
+                    data[0].more = 1
+                })
+            }
+            let r = await run(w, rows)
+            assert.deepEqual(r.map((v) => v.ok), oks)
+            assert.deepEqual(singles, want.filter((v, k) => nm.startsWith('save') || oks[k] === 0)) //del成功者沒有逐筆事件
+            assert.deepEqual(whole, [want])
+            assert.deepEqual(rows.map(textOf), want)
+        })
+    }
+
+    it('red: copyForEvent: a Buffer is copied also under the condition of the bundled dist, where cloneDeep of lodash shares its memory', function() {
         //打包後之lodash得見exports與module, 其cloneDeep即改以buffer.slice()複製Buffer; 於子行程造出相同條件, 並以cloneDeep之結果證明條件成立
         let code = `
             globalThis.exports = {}
             globalThis.module = { exports: globalThis.exports }
             let { default: cloneDeep } = await import('lodash-es/cloneDeep.js')
-            let { default: cloneRow } = await import(process.argv[1])
+            let { copyForEvent } = await import(process.argv[1])
             let b = Buffer.from('ab')
-            let [x, y] = [cloneDeep({ b }).b, cloneRow({ b }).b]
+            let [x, y] = [cloneDeep({ b }).b, copyForEvent({ b })[0].b]
             b.fill(0)
             console.log(JSON.stringify([x.toString('hex'), y.toString('hex')]))`
-        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code, new URL('../src/cloneRow.mjs', import.meta.url).href], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code, new URL('../src/copyRows.mjs', import.meta.url).href], { encoding: 'utf8', timeout: 30000, windowsHide: true })
         assert.deepEqual([r.stdout.trim(), r.stderr], ['["0000","6162"]', ''])
     })
 
@@ -935,13 +988,13 @@ describe('unit-rowinput: the rows given to the events during a write are copies 
         assert.deepEqual([r.stdout.trim(), r.stderr], [JSON.stringify(['0000', '6162', '6162', '6162', '6162', '6162', '6162', 2]), '']) //2: save之預讀1次, 三次select只查詢1次
     })
 
-    it('red: cloneRow: the bytes of a row are copied, whatever holds them, and only the part that is shown', function() {
+    it('red: copyForEvent: the bytes of a row are copied, whatever holds them, and only the part that is shown', function() {
         let mem = new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9]).buffer
         let vs = [...Object.values(kinds).map((f) => f()), Buffer.from(mem, 8, 8), new Float64Array(mem, 8, 1), new DataView(mem, 8, 8), new ArrayBuffer(0), new SharedArrayBuffer(0)]
         for (let v of vs) {
             let want = hex(v)
             for (let get of [(r) => r.v, (r) => r.o[0]]) {
-                let c = get(cloneRow({ id: 'a', v, o: [v] }))
+                let c = get(copyForEvent({ id: 'a', v, o: [v] })[0])
                 assert.deepEqual([c, hex(c), Object.getPrototypeOf(c)], [v, want, Object.getPrototypeOf(v)])
                 zero(c)
                 assert.equal(hex(v), want)
@@ -958,40 +1011,10 @@ describe('unit-rowinput: the rows given to the events during a write are copies 
             }
         }
         let t = new Tagged()
-        let r = cloneRow(t)
-        assert.notEqual(r, t)
+        let r = copyForEvent(t)[0]
+        assert.ok(r !== t && r.b !== t.b)
         assert.deepEqual({ ...r }, { id: 'a', b: Buffer.from('ab') })
         assert.equal(Object.getPrototypeOf(r), Tagged.prototype)
-        assert.notEqual(r.b, t.b)
-        assert.deepEqual([1, 'x', null].map(cloneRow), [1, 'x', null])
-    })
-
-    it('red: cloneRow: a column whose name is a setter on the prototype is kept and the setter is not called; the prototype, symbol keys and built-in kinds stay', function() {
-        let n = 0
-        class Acc {
-
-            get id() {
-                return 'inherited'
-            }
-
-            set id(x) {
-                n++
-            }
-
-        }
-        let sym = Symbol('s')
-        let v = Object.defineProperty(new Acc(), 'id', { value: 'own', enumerable: true, writable: true, configurable: true })
-        Object.assign(v, { o: { b: Buffer.from('ab') }, [sym]: 1 })
-        v.self = v.o
-        let r = cloneRow(v)
-        zero(v.o.b)
-        assert.equal(n, 0)
-        assert.deepEqual({ ...r }, { id: 'own', o: { b: Buffer.from('ab') }, self: { b: Buffer.from('ab') }, [sym]: 1 })
-        assert.equal(r.self, r.o)
-        assert.equal(Object.getPrototypeOf(r), Acc.prototype)
-        let d = Object.assign(new Date(5), { id: 'a' })
-        assert.deepEqual([cloneRow(d).getTime(), cloneRow(d).id, cloneRow(d) === d], [5, 'a', false])
-        assert.deepEqual([...cloneRow(new Map([[1, 2]]))], [[1, 2]])
     })
 
 })
