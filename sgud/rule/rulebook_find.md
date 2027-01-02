@@ -26,6 +26,7 @@
 ## R1 條件(find)與排序(order)經單一擁有者檢核並建成 IR 後才建句
 
 - 規則:凡把呼叫端提供之 find、order 轉成 SQL 者,先經 `src/cvFind.mjs` 之 `cvFind(find)`(回傳 IR)、`cvOrder(order)`(回傳 `[{c, dir, nulls}]`);檢核早於快取查詢與連線;失敗 → `emitError(mode, null, err)` 後 `Promise.reject(err)`(`err` 為 `Error`);驗證過程中任何例外(呼叫端物件之 getter、Proxy trap、`Symbol.toStringTag` 拋錯)一律轉為 `invalid find`;`cvFind` 可重入(內層呼叫不重置外層預算);select 與 delAll 共用;不擴充支援範圍.**find 之形狀檢核由 wsemi `cvOrmFind` 擁有(R11)**;`cvOrder` 仍用本模組之 `chkKey`/`readOwn`(order 不屬系列 find 白名單,但鍵與 find 同文法,S16).
+- **訊息內之片段**(路徑、欄名、`order` 之方向)一律經 `src/cvFind.mjs` 之 `clean`: 控制、格式與行分隔字元(wsemi `maskDiagCtrl`)與孤立代理碼元各換為 `?`,逾長者以 wsemi `strTruncate` 截斷;`find`、`order` 與欄名之訊息一致(2027-01-02 起孤立代理碼元於 `order` 與欄名亦換為 `?`;`save` 之資料鍵含孤立代理者不在欄名檢核回報,見 `rulebook_str.md`).盤點:`src/cvFind.mjs` 搜 `slice\(-` 預期 0.測試:`unit-cvfind`〈should replace each lone surrogate by ? the same way …〉.
 - 輸出必為**全新複本**:`cvOrmFind` 之複本為 null 原型;`lowerFind` 之 IR 節點為 null 原型,陣列元素以 `Object.defineProperty` 附加(不用 `push`/索引指派:`Array.prototype` 上之數字索引 setter 會吞掉元素而令條件變寬,外審 sol F01);`cvOrder` 項目為 null 原型.不得改回「驗證後傳原物件」,亦不得在第二階段讀呼叫端原物件(S10).`Object.defineProperty` 之描述子字面量一律 `__proto__: null`(免受 `Object.prototype.get/set` 汙染).
 - 只有本模組 `fail()` 所建之 Error(模組私有 `WeakSet ours`)才原樣重拋;其餘例外(含 `cvOrmFind`、`lowerFind` 所拋者)一律包成**新** `Error('invalid find: … at […]')`/`invalid order`(保留其訊息),reject 值恆為本模組建立之 `Error`.
 - 陣列(`cvOrmFind` 複本中之 `$and/$or` 清單、`$in/$nin`)於 `lowerFind` 以 `length` 與索引**讀取**走訪(不呼叫 `forEach/map`);**建立**輸出時一律不以索引指派寫入陣列.

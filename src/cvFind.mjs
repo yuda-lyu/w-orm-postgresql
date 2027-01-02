@@ -40,14 +40,14 @@ export let isDateValue = (v) => isDate(v, { onlyCheckDateObject: true })
 export let dateTimeOf = (v) => getTime(v)
 export let isBufferValue = (v) => typeof Buffer !== 'undefined' && isu8arr(v) && Buffer.isBuffer(v)
 
-//clean, 訊息內之片段: 控制字元(C0、DEL、C1、方向控制、行分隔、零寬字元)置換為?, 逾n字元者截斷並補刪節號
-let clean = (s, n) => strTruncate(maskDiagCtrl(String(s)), n)
+//clean, 訊息內之片段: 控制字元(C0、DEL、C1、方向控制、行分隔、零寬字元)與孤立之代理碼元各置換為?(同find之訊息), 逾n字元者截斷並補刪節號
+let clean = (s, n) => strTruncate(maskDiagCtrl(String(s)).replace(/\p{Cs}/gu, '?'), n)
 
 let ours = new WeakSet()
 
 let fail = (msg, path) => {
     let p = clean(path, 400)
-    p = p.length > 120 ? `...${p.slice(-100)}` : p
+    p = p.length > 120 ? strTruncate(p, 100, { from: 'end' }) : p
     let e = new Error(`invalid find: ${clean(msg, 200)} at [${p}]`)
     ours.add(e)
     throw e

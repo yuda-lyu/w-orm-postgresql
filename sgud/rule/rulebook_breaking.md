@@ -122,4 +122,6 @@
   - B103 `opt` 為帶欄位之 `Blob`、`File`、`DOMException` 等內建值者建構拋錯(原讀其欄位為選項);標籤為 `Array` 等之一般物件照收(原拒絕)(R29).
   - B104 `save`、`del` 逐筆事件之列,與含須換算之位元組值或 JSON 欄之列,讀原型上之存取器得 `undefined`(原執行之)(R32).
   - B105 `del` 對不是一列之元素不讀取其主鍵(原執行主鍵存取器,拋錯者整批拒絕);批次內不是一列之元素,於 `error` 事件之 `data` 為原物件(原為複本)(R31).
+- 2027-01-02(晚於 1.0.115;README〈Breaking changes (unpaired surrogates in `order` messages)〉):
+  - B106 `order` 之鍵含孤立代理碼元者,拒絕訊息內以 `?` 顯示(原原樣輸出,與 `find` 不同)(R3).
 - 不變:`{}`/未給 find 為全部、`$in:[]` 恆假、受支援運算子(`$ne $gt $gte $lt $lte $in $nin` 與欄位等值、`$and`、`$or`)之 SQL 與 values(以 1500 筆隨機白名單 find 差分驗證:HEAD 與現行 mongo-sql 輸入之 SQL/values 逐字相同、命中集合相同,僅限不含 B33/B36 轉譯類者)、Date(`opt.nin` 表名守門為 mongo-sql 時代之性質,第 58 項後已移除,`$nin` 於含 `$` 之表名亦可用,C8).

@@ -1,11 +1,13 @@
 /* eslint-disable no-extend-native, no-sparse-arrays -- 測試暫時於內建原型安裝/汙染屬性(finally 還原)驗證建句不受影響 */
 import assert from 'assert'
 import fs from 'fs'
+import vm from 'vm'
 import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import { cvFind, cvOrder } from '../src/cvFind.mjs'
 import { buildSelect, buildDelete, verifySql, quoteTable, splitDots, isSysCol, dialectPg } from '../src/buildSql.mjs'
 import * as buildSqlModule from '../src/buildSql.mjs'
+import { isScalar } from '../src/emitKnex.mjs'
 import { SEMANTICS, norm } from './tools/irSemantics.mjs'
 import { withDatePollution } from './tools/fakePg.mjs'
 import { sweep, KEY_NAMES, VALUES, SYMBOL_NAMES, SYMBOL_VALUES, buildBaseline } from './tools/pollutionSweep.mjs'
@@ -190,6 +192,31 @@ describe('buildSql: order is built from fixed literals (E5)', function() {
 
 
 describe('buildSql: emitKnex re-checks identifiers and values (E1, defence in depth)', function() {
+
+    it('isScalar: strings, booleans, numbers except NaN, and valid dates only; no function of the value is called', function() {
+        class MyDate extends Date {}
+        let called = 0
+        let hit = () => {
+            called++
+            return 0
+        }
+        let setHits = (d) => {
+            for (let k of ['valueOf', 'getTime', 'toISOString', Symbol.toPrimitive]) {
+                Object.defineProperty(d, k, { value: hit })
+            }
+            return d
+        }
+        let own = setHits(new Date(0))
+        let ownInvalid = setHits(new Date(NaN))
+        let rv = Proxy.revocable({}, {})
+        rv.revoke()
+        let yes = ['', 'a', 'x y', '2026-01-01', true, false, 0, -0, 1.5, Infinity, -Infinity, new Date(0), new Date(8.64e15), new MyDate(0), own, vm.runInNewContext('new Date(0)'), Object.setPrototypeOf(new Date(0), null)]
+        let no = [NaN, null, undefined, 1n, Symbol('a'), () => {}, {}, [], [1], new Date(NaN), new MyDate(NaN), ownInvalid, Object.create(Date.prototype), { getTime: hit, valueOf: hit }, { [Symbol.toStringTag]: 'Date' }, new Proxy(new Date(0), {}), rv.proxy, new Map(), Buffer.from('a')]
+        for (let [vs, want] of [[yes, true], [no, false]]) {
+            vs.forEach((v, k) => assert.strictEqual(isScalar(v), want, `${want} #${k}`))
+        }
+        assert.strictEqual(called, 0)
+    })
     let leaf = (o) => Object.assign(Object.create(null), o)
     let rejects = (ir, label) => {
         assert.throws(() => buildSelect('t', ir), (err) => {

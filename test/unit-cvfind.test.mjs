@@ -702,6 +702,26 @@ describe('cvFind: unsupported or untranslatable finds throw (S2 S3 S5)', functio
             }
         }
     })
+    it('should replace each lone surrogate by ? the same way in find, order and column messages, and keep whole pairs (S5, S7)', function() {
+        for (let [k, want] of [
+            ['a\ud800', 'a?'],
+            ['a\udc00b', 'a?b'],
+            ['a\ud800\ud800b', 'a??b'],
+            ['a\udc00\ud800b', 'a??b'],
+            ['a\u{1F600}b', 'a\u{1F600}b'],
+            ['a\u{1F600}\ud83d', 'a\u{1F600}?'],
+        ]) {
+            for (let [name, e, exp] of [
+                ['find', msgOf(() => cvFind({ [k]: 1 })), `invalid find: unsupported column name [${want}] at [find.${want}]`],
+                ['order', msgOf(() => cvOrder({ [k]: 'asc' })), `invalid order: unsupported column name [${want}] at [order.${want}]`],
+                ['order direction', msgOf(() => cvOrder({ [k]: 'up' })), `invalid order: unsupported column name [${want}] at [order.${want}]`],
+                ['column', msgOf(() => cvColumn(k)), `unsupported column name [${want}]`],
+            ]) {
+                assert.strictEqual(e, exp, `${name} ${JSON.stringify(k)}`)
+                assert.ok(e.isWellFormed(), name)
+            }
+        }
+    })
 })
 
 

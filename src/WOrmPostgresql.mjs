@@ -211,7 +211,7 @@ function WOrmPostgresql(opt = {}) {
             return null
         }
         //真Date(有效時間值, 含來自他領域如vm、jest者)且不帶自有屬性、不為子類別(裝飾過之Date於各站點會被不同函數以不同方式解讀)
-        //先查原型與自有鍵再取時間值: 帶自有valueOf/Symbol.toPrimitive之Date不得令呼叫端函數被執行(wsemi isDate會ToNumber)
+        //判定與取時間值皆以內部槽為之(isDateValue、dateTimeOf), 不執行呼叫端函數(如自有之valueOf、Symbol.toPrimitive)
         if (isDateValue(pkv) && (Object.getPrototypeOf(pkv) === Date.prototype || isForeignNative(pkv, Date)) && Reflect.ownKeys(pkv).length === 0 && !Number.isNaN(dateTimeOf(pkv))) {
             return null
         }

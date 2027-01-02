@@ -9,6 +9,7 @@
 import isstr from 'wsemi/src/isstr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isnbr from 'wsemi/src/isnbr.mjs'
+import isDate from 'wsemi/src/isDate.mjs'
 
 let put = (arr, v) => {
     Object.defineProperty(arr, arr.length, { __proto__: null, value: v, enumerable: true, writable: true, configurable: true })
@@ -26,15 +27,7 @@ export let isScalar = (v) => {
     if (isnbr(v)) {
         return !Number.isNaN(v) //±Infinity 僅可能來自主鍵路徑(lowerFindEq; checkPk 之 isnum 接受, HEAD 行為; float8 主鍵可有此值); find 路徑之有限數值由 cvOrmFind 擔保
     }
-    if (v !== null && typeof v === 'object') {
-        try {
-            return !Number.isNaN(Date.prototype.getTime.call(v))
-        }
-        catch (err) {
-            return false
-        }
-    }
-    return false
+    return isDate(v, { onlyCheckDateObject: false }) //有效之Date物件(以內部槽判定, 不執行呼叫端函數); 字串已於上方回傳
 }
 
 //toKnex: 交給 knex 的值。Date 以時間值重建一份獨立實體: knex 對每個值會讀其屬性(如 isRawInstance), 若把 IR 持有的同一 Date 交出去,

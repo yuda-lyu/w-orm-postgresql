@@ -407,10 +407,20 @@ describe('F7 the message of a failure is always a non-empty string, whatever the
     }
 
     it('the fallback wording is not masked: the password is exactly one of its words', async function() {
-        for (let pw of ['error', 'unknown', 'unknown error']) {
-            let r = await runOp(build(fakeOf({ query: (t) => (isSelect(t) ? undefined : { throws: new Error('') }) }), {}, { pw }), OPS[5][1])
-            assert.strictEqual(r.ok[0].err, 'unknown error', pw)
-            assert.strictEqual(r.evs[0].e, 'unknown error', pw)
+        for (let pw of ['error', 'Error', 'null', 'undefined', 'unknown', 'unknown error']) {
+            //對照: 宣告之密碼有效, 外來值之訊息含密碼者照常遮罩
+            for (let [v, want] of [[new Error(''), 'unknown error'], [null, 'unknown error'], [undefined, 'unknown error'], [new Error(`denied for ${pw}`), 'denied for ***']]) {
+                for (let [name, run] of [OPS[5], OPS[6]]) {
+                    let r = await runOp(build(fakeOf({ query: (t) => (isSelect(t) ? undefined : { throws: v }) }), {}, { pw }), run)
+                    assert.strictEqual(r.ok[0].err, want, `${name} ${pw}`)
+                    assert.strictEqual(r.evs[0].e, want, `${name} ${pw}`)
+                }
+                for (let [name, run] of OPS) {
+                    let r = await runOp(build(fakeOf({ conn: () => v }), {}, { pw }), run)
+                    assert.ok(r.has, name)
+                    assert.deepStrictEqual(r.evs, [{ m: name, e: want }], `${name} ${pw}`)
+                }
+            }
         }
     })
 

@@ -585,6 +585,15 @@ test()
 // ]
 ```
 
+## Breaking changes (unpaired surrogates in `order` messages)
+This applies to versions later than 1.0.115. There is no option for the old behavior.
+
+1. **An unpaired surrogate in a key of `order` is shown as `?` in the message of the rejection.**
+   - Before: the message contained the unpaired surrogate itself, which cannot be written as UTF-8.
+   - Now: it reads `?`, the same as in the messages for `find`.
+   - Not affected: which keys are accepted, and all other messages.
+   - What to do: nothing, unless you compare the text.
+
 ## Breaking changes (built-in values that carry fields, bytes that cannot be read, accessors in events)
 These apply to versions later than 1.0.114. There is no transition period and no option for the old behavior.
 

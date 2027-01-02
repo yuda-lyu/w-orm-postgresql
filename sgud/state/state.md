@@ -2,7 +2,7 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證),**只記現況、不寫過程**(過程寫入 `sgud/exp/experience.md`);藍圖(程式碼須長成什麼樣)在 `sgud/rule/rulebook.md`.接續工作先讀本檔.
 
-- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.132`(目前安裝 1.9.132;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
+- 套件:`w-orm-postgresql`(版本號與發布由主控處理,本檔不記);相依 `wsemi` `^1.9.137`(目前安裝 1.9.137;`pg` 8.23.1、`knex` 鎖 3.3.0;`order` 之一般物件判定用 `isPlainObj`,自 1.9.91 起,第 789 項);≥ 1.9.33 起 `getDiagBriefErr` 之 `types` 另以建構子名比對,真驅動 `DatabaseError` 才列為 `DatabaseError`;≥ 1.9.69 起(2026-11-19,W-20:判斷函數只收原始值,字串包裝物件不是字串;作 `opt.url|db|cl` 者與 `5`、`{}`、`''` 同為給了而無效,建構時拒絕,見規則帳本 R29).
 - 全部測試:`npm test`;各 `api-` 檔自建 docker 容器(`test/tools/pgContainer.mjs` 之 `PORTS` 登錄,埠序號 0–9 已全用〔8 為 `worm-test-pg-clienterr`、9 為 `worm-test-pg-returnlist`,埠 8451–8460〕,再增須擴 `PORT_COUNT`),不動使用者既有容器 `postgresql-worm`、`mssql-worm`.
 
 ## 功能現況
@@ -62,6 +62,13 @@
 - **`save` 之更新不偵測他人之改動**(同一列同一欄後寫者勝,無版本欄比對)、**`del`、`save` 逐筆之 `err` 只有文字而無 `code`**:為現行契約,README〈Timeouts, retries and concurrent calls〉已載;是否擴充屬另案.
 
 ## 最近一次驗證
+
+`order` 與欄名之訊息、日期純量之判定(om2118,2027-01-02;R3、R13、B106;晚於 1.0.115;wsemi 1.9.137):
+
+- 全套(`npm test`,含需 docker 之 `api-` 檔):6,330 passing / 610 pending / 0 failing.
+- `order`、欄名之訊息含孤立之代理碼元者改為 `?`,同 `find`;`isScalar` 之日期判定用 `isDate`.新案對改前 `src` 為紅.
+- 改前改後對拍(真 PostgreSQL,754 步):不同者只有 `order` 之欄名含孤立代理碼元 1 步.
+- 改動行之機械變異 21 項殺 9,存活 12 項為等價.
 
 系列共用檔之搬用、事件所帶之列之遮蔽(pr1924,2026-12-31;R28、R29、R31、R32;晚於 1.0.114;wsemi 1.9.132):
 
